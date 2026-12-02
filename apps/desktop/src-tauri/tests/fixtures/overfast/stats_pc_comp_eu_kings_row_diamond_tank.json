@@ -1,0 +1,92 @@
+[
+  {
+    "hero": "dmon",
+    "pickrate": 2.1,
+    "winrate": 46.4,
+    "banrate": 8.5
+  },
+  {
+    "hero": "domina",
+    "pickrate": 4.3,
+    "winrate": 53.2,
+    "banrate": 2.6
+  },
+  {
+    "hero": "doomfist",
+    "pickrate": 10.3,
+    "winrate": 52.9,
+    "banrate": 33.7
+  },
+  {
+    "hero": "dva",
+    "pickrate": 4.1,
+    "winrate": 45.5,
+    "banrate": 12.0
+  },
+  {
+    "hero": "hazard",
+    "pickrate": 4.7,
+    "winrate": 50.1,
+    "banrate": 10.2
+  },
+  {
+    "hero": "junker-queen",
+    "pickrate": 7.8,
+    "winrate": 53.3,
+    "banrate": 7.9
+  },
+  {
+    "hero": "mauga",
+    "pickrate": 4.2,
+    "winrate": 48.9,
+    "banrate": 13.2
+  },
+  {
+    "hero": "orisa",
+    "pickrate": 9.0,
+    "winrate": 48.0,
+    "banrate": 13.1
+  },
+  {
+    "hero": "ramattra",
+    "pickrate": 4.9,
+    "winrate": 42.6,
+    "banrate": 2.7
+  },
+  {
+    "hero": "reinhardt",
+    "pickrate": 15.0,
+    "winrate": 52.4,
+    "banrate": 4.0
+  },
+  {
+    "hero": "roadhog",
+    "pickrate": 6.8,
+    "winrate": 46.3,
+    "banrate": 10.7
+  },
+  {
+    "hero": "sigma",
+    "pickrate": 8.0,
+    "winrate": 45.8,
+    "banrate": 3.1
+  },
+  {
+    "hero": "winston",
+    "pickrate": 7.2,
+    "winrate": 47.5,
+    "banrate": 18.7
+  },
+  {
+    "hero": "wrecking-ball",
+    "pickrate": 3.6,
+    "winrate": 46.0,
+    "banrate": 10.3
+  },
+  {
+    "hero": "zarya",
+    "pickrate": 8.0,
+    "winrate": 49.3,
+    "banrate": 22.3
+  }
+]
