@@ -41,12 +41,12 @@ Consequences:
 | Layer | Choice | Why |
 |---|---|---|
 | Shell | **Tauri 2** | Uses system WebView2 → small binary, low RAM (vs Electron 150–300 MB) |
-| Backend | **Rust** (stable, edition 2021) | Fetching, parsing, caching, persistence |
+| Backend | **Rust** (stable, edition 2024) | Fetching, parsing, caching, persistence |
 | HTTP | `reqwest` (rustls) + `tokio` | Async, no OpenSSL dependency |
 | Serialization | `serde` / `serde_json` | — |
 | Storage | **SQLite** via `rusqlite` (`bundled`) | Embedded, zero setup, fast queries |
 | Errors | `thiserror` (lib errors), no `unwrap()` outside tests | — |
-| Frontend | **Svelte 5** (runes) + **TypeScript** (strict) + **Vite** | Compiles away, tiny runtime |
+| Frontend | **Svelte 5** (runes) + **TypeScript 6** (strict) + **Vite** | Compiles away, tiny runtime. TS 7 is not yet supported by typescript-eslint / svelte-check |
 | Styling | Svelte scoped CSS + CSS custom properties (design tokens) | No CSS framework runtime |
 | Tests | `cargo test`, **Vitest** (+ @testing-library/svelte for components) | — |
 | Lint / format | `rustfmt`, `clippy -D warnings`, ESLint, Prettier, `svelte-check` | — |
@@ -138,12 +138,12 @@ TypeScript / Svelte:
 
 ## Commands
 
-> The project is not scaffolded yet. Once it is, keep this list accurate.
+> Run from the repo root (scripts forward to `apps/desktop`). Keep this list accurate.
 
 ```bash
 pnpm install                       # install frontend deps
-pnpm tauri dev                     # run the app in dev mode
-pnpm tauri build                   # production build / installer
+pnpm dev                           # run the app in dev mode (= pnpm tauri dev)
+pnpm build                         # production build / NSIS installer
 pnpm lint && pnpm check            # ESLint + svelte-check
 pnpm test                          # Vitest
 cargo fmt --check                  # in apps/desktop/src-tauri

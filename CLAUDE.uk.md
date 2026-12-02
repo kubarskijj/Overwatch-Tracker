@@ -40,12 +40,12 @@
 | Шар | Вибір | Чому |
 |---|---|---|
 | Оболонка | **Tauri 2** | Системний WebView2, тому малий бінарник і мало RAM (Electron бере 150–300 MB) |
-| Бекенд | **Rust** (stable, edition 2021) | Завантаження, парсинг, кеш, збереження |
+| Бекенд | **Rust** (stable, edition 2024) | Завантаження, парсинг, кеш, збереження |
 | HTTP | `reqwest` (rustls) + `tokio` | Асинхронно, без залежності від OpenSSL |
 | Серіалізація | `serde` / `serde_json` | — |
 | Сховище | **SQLite** через `rusqlite` (`bundled`) | Вбудована БД, без налаштувань, швидкі запити |
 | Помилки | `thiserror`, жодного `unwrap()` поза тестами | — |
-| Фронтенд | **Svelte 5** (руни) + **TypeScript** (strict) + **Vite** | Компілюється, мінімальний рантайм |
+| Фронтенд | **Svelte 5** (руни) + **TypeScript 6** (strict) + **Vite** | Компілюється, мінімальний рантайм. TS 7 поки не підтримують typescript-eslint / svelte-check |
 | Стилі | Scoped CSS у Svelte + CSS-змінні (дизайн-токени) | Без рантайму CSS-фреймворку |
 | Тести | `cargo test`, **Vitest** (+ @testing-library/svelte для компонентів) | — |
 | Лінт / формат | `rustfmt`, `clippy -D warnings`, ESLint, Prettier, `svelte-check` | — |
@@ -137,12 +137,12 @@ TypeScript / Svelte:
 
 ## Команди
 
-> Каркас проєкту ще не створено. Коли з'явиться, підтримуй цей список в актуальному стані.
+> Запускати з кореня репозиторію (скрипти передаються в `apps/desktop`). Підтримуй список актуальним.
 
 ```bash
 pnpm install                       # встановити залежності фронтенду
-pnpm tauri dev                     # запустити застосунок у dev-режимі
-pnpm tauri build                   # продакшн-збірка / інсталятор
+pnpm dev                           # запустити застосунок у dev-режимі (= pnpm tauri dev)
+pnpm build                         # продакшн-збірка / NSIS-інсталятор
 pnpm lint && pnpm check            # ESLint + svelte-check
 pnpm test                          # Vitest
 cargo fmt --check                  # в apps/desktop/src-tauri

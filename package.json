@@ -1,0 +1,17 @@
+{
+  "name": "ow-meta",
+  "private": true,
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "tauri": "pnpm --filter @ow-meta/desktop tauri",
+    "dev": "pnpm --filter @ow-meta/desktop tauri dev",
+    "build": "pnpm --filter @ow-meta/desktop tauri build",
+    "lint": "pnpm --filter @ow-meta/desktop lint",
+    "check": "pnpm --filter @ow-meta/desktop check",
+    "test": "pnpm --filter @ow-meta/desktop test",
+    "format": "pnpm --filter @ow-meta/desktop format"
+  }
+}

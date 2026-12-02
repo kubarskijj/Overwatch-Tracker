@@ -9,8 +9,8 @@ Prerequisites:
 
 | Tool | Version |
 |---|---|
-| Node.js | 22 LTS |
-| pnpm | 9+ (`corepack enable`) |
+| Node.js | 24+ LTS |
+| pnpm | 12 (`npm install -g pnpm@12`; corepack is no longer bundled with Node 25+) |
 | Rust | stable, via `rustup` (`rustfmt`, `clippy` components) |
 | Tauri prerequisites | see tauri.app → "Prerequisites" for your OS |
 | Windows | WebView2 Runtime (preinstalled on Windows 10/11), MSVC Build Tools ("Desktop development with C++") |
@@ -21,7 +21,7 @@ First run:
 git clone https://github.com/kubarskijj/Overwatch-Tracker.git
 cd Overwatch-Tracker
 pnpm install
-pnpm tauri dev
+pnpm dev        # first run compiles Rust deps, takes a few minutes
 ```
 
 Recommended editor setup: rust-analyzer, Svelte for VS Code / JetBrains Svelte plugin, ESLint, Prettier,
