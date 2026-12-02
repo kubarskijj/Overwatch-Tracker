@@ -143,6 +143,7 @@ TypeScript / Svelte:
 ```bash
 pnpm install                       # install frontend deps
 pnpm dev                           # run the app in dev mode (= pnpm tauri dev)
+pnpm dev:ui                        # UI only, in a browser at :1420, on the lib/api mock
 pnpm build                         # production build / NSIS installer
 pnpm lint && pnpm check            # ESLint + svelte-check
 pnpm test                          # Vitest

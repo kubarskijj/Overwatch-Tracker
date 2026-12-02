@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getAppInfo } from '$lib/api/app';
+  import { getAppInfo } from '$lib/api';
 
   const appInfo = getAppInfo();
 </script>

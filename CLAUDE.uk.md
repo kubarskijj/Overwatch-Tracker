@@ -142,6 +142,7 @@ TypeScript / Svelte:
 ```bash
 pnpm install                       # встановити залежності фронтенду
 pnpm dev                           # запустити застосунок у dev-режимі (= pnpm tauri dev)
+pnpm dev:ui                        # лише UI, у браузері на :1420, на моку lib/api
 pnpm build                         # продакшн-збірка / NSIS-інсталятор
 pnpm lint && pnpm check            # ESLint + svelte-check
 pnpm test                          # Vitest
