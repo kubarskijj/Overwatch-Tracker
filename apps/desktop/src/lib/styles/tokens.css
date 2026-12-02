@@ -1,0 +1,64 @@
+/* Design tokens — the single source of visual values. See DESIGN.md. */
+:root {
+  color-scheme: dark;
+
+  /* Colors */
+  --color-bg: #0f1218;
+  --color-surface: #171b23;
+  --color-surface-raised: #1f2430;
+  --color-border: #2a3040;
+  --color-text: #e6e9ef;
+  --color-text-muted: #9aa3b2;
+  --color-accent: #4fb3ff;
+  --color-positive: #4ade80;
+  --color-negative: #f87171;
+  --color-warning: #fbbf24;
+
+  --color-role-tank: #5aa9e6;
+  --color-role-damage: #f07167;
+  --color-role-support: #7bd389;
+
+  --color-tier-s: #ff7a59;
+  --color-tier-a: #ffb347;
+  --color-tier-b: #e8d44d;
+  --color-tier-c: #8fbf7f;
+  --color-tier-d: #8a93a3;
+
+  /* Typography */
+  --font-sans: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, 'Inter', sans-serif;
+  --font-mono: 'Cascadia Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --leading-xs: 16px;
+  --leading-sm: 18px;
+  --leading-md: 22px;
+  --leading-lg: 24px;
+  --leading-xl: 32px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shape and elevation */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 40%);
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+  }
+}
