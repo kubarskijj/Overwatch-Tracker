@@ -8,22 +8,26 @@ Blizzard, з локальним кешем і в межах лімітів пр�
 
 ## Ролі
 
-Роботу ділимо **за шарами**, щоб двоє могли працювати паралельно з мінімумом конфліктів злиття.
-Хто яку роль бере, вирішує команда; пізніше можна вільно мінятися.
+Задачі розподілені **за складністю**: бекенд, конвеєр даних, інтеграція і реліз (критичний шлях)
+дістаються **V**; UI-компоненти, фронтенд-хелпери, статичні дані, i18n, CI і налаштування репозиторію — **D**.
+Поділ усе одно йде за шарами, тож конфліктів злиття буде мало.
 
-| Роль | Відповідає за | Основні папки |
-|---|---|---|
-| **Dev A — Бекенд і дані** | Rust-ядро, SQLite, джерело статистики, знімки, збірка інсталятора | `apps/desktop/src-tauri/`, `data/` |
-| **Dev B — Фронтенд і UX** | Svelte UI, дизайн-токени, i18n, фронтенд-домен, CI | `apps/desktop/src/`, `.github/` |
+| Хто | GitHub | Бере | Основні папки |
+|---|---|---|---|
+| **V — Володимир** | `volodaboyar1-star` | Rust-ядро, SQLite, джерело статистики, знімки, інтеграція, продуктивність, реліз | `apps/desktop/src-tauri/`, `data/snapshots/` |
+| **D — Дмитро** | `kubarskijj` | Svelte-компоненти, `lib/domain`, i18n, статичні дані, CI, налаштування репозиторію (власник) | `apps/desktop/src/`, `data/static/`, `.github/` |
 
 Спільне: **API-контракт** (Tauri-команди + DTO). Змінюється лише через PR, який схвалюють обидва.
+
+Облік: кожна задача нижче є issue на GitHub (посилання в колонці `#`) з milestone M0–M4,
+на дошці [OW Meta — Beta](https://github.com/users/volodaboyar1-star/projects/2). Колонка виконавця: **V**, **D** або ✅ = вже зроблено.
 
 ## Як працюємо паралельно
 
 1. **Спершу контракт.** У Milestone 0 обидва погоджують назви команд і форму DTO (`docs/api.md`).
-2. **Dev B працює з моком.** `lib/api` має мок-реалізацію, що повертає фікстури з погодженими DTO,
+2. **D працює з моком.** `lib/api` має мок-реалізацію, що повертає фікстури з погодженими DTO,
    тож UI не чекає на бекенд.
-3. **Dev A працює з тестами.** Сервіси й джерела покриті `cargo test` із записаними JSON-фікстурами,
+3. **V працює з тестами.** Сервіси й джерела покриті `cargo test` із записаними JSON-фікстурами,
    тож бекенд не чекає на UI.
 4. **Точки інтеграції** позначені явно (🔗 у таблицях нижче): тільки в ці моменти один блокує іншого.
 
@@ -69,12 +73,13 @@ interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number
 
 | # | Задача | Хто | Залежить від |
 |---|---|---|---|
-| 0.1 | Каркас Tauri 2 + Svelte 5 + TS в `apps/desktop`, pnpm workspace, `.gitignore`, `.gitattributes` | A | — |
-| 0.2 | Лінт/формат: ESLint, Prettier, svelte-check, rustfmt, clippy; `pnpm`-скрипти з CLAUDE.md | B | 0.1 |
-| 0.3 | GitHub Actions CI: лінт + тести для TS і Rust на PR (Windows-раннер) | B | 0.2 |
-| 0.4 | `docs/api.md`: фіналізувати API-контракт вище | A + B (у парі, ~1 год) | — |
-| 0.5 | **Spike:** перевірити джерело статистики (OverFast `/heroes/stats` чи офіційна сторінка): фільтр мапи, параметри рангу/пристрою, ліміти запитів, формат відповіді. Висновки в `docs/adr/0001-stats-source.md` | A | — |
-| 0.6 | Налаштування GitHub: мітки з CONTRIBUTE.md, шаблон PR, захист гілки `main` (PR + 1 approve + зелений CI, тільки squash) | B | 0.3 |
+| 0.1 [#5](https://github.com/kubarskijj/Overwatch-Tracker/issues/5) | Каркас Tauri 2 + Svelte 5 + TS в `apps/desktop`, pnpm workspace, `.gitignore`, `.gitattributes` | ✅ | — |
+| 0.2 [#6](https://github.com/kubarskijj/Overwatch-Tracker/issues/6) | Лінт/формат: ESLint, Prettier, svelte-check, rustfmt, clippy; `pnpm`-скрипти з CLAUDE.md | ✅ | 0.1 |
+| 0.3 [#7](https://github.com/kubarskijj/Overwatch-Tracker/issues/7) | GitHub Actions CI: лінт + тести для TS і Rust на PR (Windows-раннер) | D | 0.2 |
+| 0.4 [#8](https://github.com/kubarskijj/Overwatch-Tracker/issues/8) | `docs/api.md`: фіналізувати API-контракт вище | V + D | — |
+| 0.5 [#9](https://github.com/kubarskijj/Overwatch-Tracker/issues/9) | **Spike:** перевірити джерело статистики (OverFast `/heroes/stats` чи офіційна сторінка): фільтр мапи, параметри рангу/пристрою, ліміти запитів, формат відповіді. Висновки в `docs/adr/0001-stats-source.md` | V | — |
+| 0.6 [#10](https://github.com/kubarskijj/Overwatch-Tracker/issues/10) | Налаштування GitHub: мітки з CONTRIBUTE.md, шаблон PR, захист гілки `main` (PR + 1 approve + зелений CI, тільки squash) | D | 0.3 |
+| 0.7 [#36](https://github.com/kubarskijj/Overwatch-Tracker/issues/36) | Перенести дошку в акаунт власника репозиторію, прив'язати до репозиторію, дати V права адміна | D | — |
 
 ✅ Готово, коли: порожнє вікно застосунку відкривається; CI зелений; контракт і джерело даних погоджені.
 
@@ -82,14 +87,14 @@ interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number
 
 | # | Задача | Хто | Залежить від |
 |---|---|---|---|
-| 1.1 | Статичні дані: `data/static/heroes.json`, `maps.json`, `patches.json` | A | 0.5 |
-| 1.2 | Схема SQLite + міграції; репозиторії для героїв/мап/патчів/статистики | A | 0.1 |
-| 1.3 | Доменні типи Rust + `meta_score()` з юніт-тестами | A | 0.4 |
-| 1.4 | Команда `get_catalog` (наповнення БД зі статичних JSON при першому запуску) | A | 1.1, 1.2 |
-| 1.5 | `tokens.css` + базові стилі з DESIGN.md | B | 0.1 |
-| 1.6 | Типізовані обгортки `lib/api` + мок-реалізація з фікстурами | B | 0.4 |
-| 1.7 | `lib/domain`: тір за перцентилем, форматування рейтів/дельт, з тестами Vitest | B | 0.4 |
-| 1.8 | `lib/i18n` (en, uk) з початковими ключами | B | 0.1 |
+| 1.1 [#11](https://github.com/kubarskijj/Overwatch-Tracker/issues/11) | Статичні дані: `data/static/heroes.json`, `maps.json`, `patches.json` | D | 0.5 |
+| 1.2 [#12](https://github.com/kubarskijj/Overwatch-Tracker/issues/12) | Схема SQLite + міграції; репозиторії для героїв/мап/патчів/статистики | V | 0.1 |
+| 1.3 [#13](https://github.com/kubarskijj/Overwatch-Tracker/issues/13) | Доменні типи Rust + `meta_score()` з юніт-тестами | V | 0.4 |
+| 1.4 [#14](https://github.com/kubarskijj/Overwatch-Tracker/issues/14) | Команда `get_catalog` (наповнення БД зі статичних JSON при першому запуску) | V | 1.1, 1.2 |
+| 1.5 [#15](https://github.com/kubarskijj/Overwatch-Tracker/issues/15) | `tokens.css` + базові стилі з DESIGN.md | ✅ | 0.1 |
+| 1.6 [#16](https://github.com/kubarskijj/Overwatch-Tracker/issues/16) | Типізовані обгортки `lib/api` + мок-реалізація з фікстурами | D | 0.4 |
+| 1.7 [#17](https://github.com/kubarskijj/Overwatch-Tracker/issues/17) | `lib/domain`: тір за перцентилем, форматування рейтів/дельт, з тестами Vitest | D | 0.4 |
+| 1.8 [#18](https://github.com/kubarskijj/Overwatch-Tracker/issues/18) | `lib/i18n` (en, uk) з початковими ключами | D | 0.1 |
 
 ✅ Готово, коли: бекенд віддає каталог; у фронтенду є токени, API-клієнт (на моках) і протестовані доменні функції.
 
@@ -97,13 +102,13 @@ interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number
 
 | # | Задача | Хто | Залежить від |
 |---|---|---|---|
-| 2.1 | Трейт `StatsSource` + реалізація для обраного джерела; тести на записаних фікстурах | A | 0.5, 1.3 |
-| 2.2 | Обмеження частоти запитів, загальний User-Agent, перетворення помилок в `AppError` | A | 2.1 |
-| 2.3 | Сервіс знімків: позначка поточним патчем, збереження в БД; команда `refresh_stats` | A | 1.2, 2.1 |
-| 2.4 | Команда `get_map_meta` з TTL (`isStale`) і дельтами відносно попереднього патча | A | 2.3 |
-| 2.5 | Макет: `TopBar` (селекти), `MapSidebar` (пошук, групи, клавіатура) | B | 1.5, 1.6 |
-| 2.6 | `RoleColumn`, `HeroRow`, `TierBadge`, `Delta`; вкладки при ширині < 1100 px | B | 1.7 |
-| 2.7 | Стор застосунку (`*.svelte.ts`): обрані патч/мапа/фільтри, зберігаються між запусками | B | 1.6 |
+| 2.1 [#19](https://github.com/kubarskijj/Overwatch-Tracker/issues/19) | Трейт `StatsSource` + реалізація для обраного джерела; тести на записаних фікстурах | V | 0.5, 1.3 |
+| 2.2 [#20](https://github.com/kubarskijj/Overwatch-Tracker/issues/20) | Обмеження частоти запитів, загальний User-Agent, перетворення помилок в `AppError` | V | 2.1 |
+| 2.3 [#21](https://github.com/kubarskijj/Overwatch-Tracker/issues/21) | Сервіс знімків: позначка поточним патчем, збереження в БД; команда `refresh_stats` | V | 1.2, 2.1 |
+| 2.4 [#22](https://github.com/kubarskijj/Overwatch-Tracker/issues/22) | Команда `get_map_meta` з TTL (`isStale`) і дельтами відносно попереднього патча | V | 2.3 |
+| 2.5 [#23](https://github.com/kubarskijj/Overwatch-Tracker/issues/23) | Макет: `TopBar` (селекти), `MapSidebar` (пошук, групи, клавіатура) | D | 1.5, 1.6 |
+| 2.6 [#24](https://github.com/kubarskijj/Overwatch-Tracker/issues/24) | `RoleColumn`, `HeroRow`, `TierBadge`, `Delta`; вкладки при ширині < 1100 px | D | 1.7 |
+| 2.7 [#25](https://github.com/kubarskijj/Overwatch-Tracker/issues/25) | Стор застосунку (`*.svelte.ts`): обрані патч/мапа/фільтри, зберігаються між запусками | D | 1.6 |
 
 ✅ Готово, коли: бекенд повертає реальну мету для мапи; UI рендерить повний головний екран на мок-даних.
 
@@ -111,11 +116,11 @@ interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number
 
 | # | Задача | Хто | Залежить від |
 |---|---|---|---|
-| 3.1 | 🔗 Переключити `lib/api` з моку на реальні команди; разом виправити розбіжності контракту | B (A рев'юїть) | 2.4, 2.7 |
-| 3.2 | Стани UI: перший запуск, банер застарілих даних, оновлення, офлайн/помилка, порожньо — за DESIGN.md | B | 3.1 |
-| 3.3 | Завантаження портретів героїв + кеш на диску (WebP), віддача в UI | A | 1.4 |
-| 3.4 | Стартові знімки: отримати поточний патч для всіх мап → `data/snapshots/<patch>.json`; імпорт при першому запуску | A | 2.3 |
-| 3.5 | Екран About: джерело, останнє оновлення, дисклеймер, версія | B | 3.1 |
+| 3.1 [#26](https://github.com/kubarskijj/Overwatch-Tracker/issues/26) | 🔗 Переключити `lib/api` з моку на реальні команди; разом виправити розбіжності контракту | V (D рев'юїть) | 2.4, 2.7 |
+| 3.2 [#27](https://github.com/kubarskijj/Overwatch-Tracker/issues/27) | Стани UI: перший запуск, банер застарілих даних, оновлення, офлайн/помилка, порожньо — за DESIGN.md | D | 3.1 |
+| 3.3 [#28](https://github.com/kubarskijj/Overwatch-Tracker/issues/28) | Завантаження портретів героїв + кеш на диску (WebP), віддача в UI | V | 1.4 |
+| 3.4 [#29](https://github.com/kubarskijj/Overwatch-Tracker/issues/29) | Стартові знімки: отримати поточний патч для всіх мап → `data/snapshots/<patch>.json`; імпорт при першому запуску | V | 2.3 |
+| 3.5 [#30](https://github.com/kubarskijj/Overwatch-Tracker/issues/30) | Екран About: джерело, останнє оновлення, дисклеймер, версія | D | 3.1 |
 
 ✅ Готово, коли: наскрізний сценарій працює на реальних даних, офлайн після першого оновлення.
 
@@ -123,18 +128,18 @@ interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number
 
 | # | Задача | Хто | Залежить від |
 |---|---|---|---|
-| 4.1 | Перевірка продуктивності щодо лімітів (RAM у простої, холодний старт, перемикання < 100 мс, розмір інсталятора); виправити регресії; результати в PR | A | 3.x |
-| 4.2 | Перевірка доступності: порядок фокусу, рамка фокусу, гарячі клавіші (`Ctrl+K`, `Ctrl+R`, `1/2/3`), контраст | B | 3.2 |
-| 4.3 | Workflow релізу: GitHub Action збирає Windows-інсталятор на тег `v*` | B | 0.3 |
-| 4.4 | Версія 0.1.0, changelog, тег, GitHub Release | A + B | 4.1–4.3 |
-| 4.5 | Перехресне тестування: кожен тестує частину іншого на своєму ПК і заводить баги | A + B | 3.x |
+| 4.1 [#31](https://github.com/kubarskijj/Overwatch-Tracker/issues/31) | Перевірка продуктивності щодо лімітів (RAM у простої, холодний старт, перемикання < 100 мс, розмір інсталятора); виправити регресії; результати в PR | V | 3.x |
+| 4.2 [#32](https://github.com/kubarskijj/Overwatch-Tracker/issues/32) | Перевірка доступності: порядок фокусу, рамка фокусу, гарячі клавіші (`Ctrl+K`, `Ctrl+R`, `1/2/3`), контраст | D | 3.2 |
+| 4.3 [#33](https://github.com/kubarskijj/Overwatch-Tracker/issues/33) | Workflow релізу: GitHub Action збирає Windows-інсталятор на тег `v*` | V | 0.3 |
+| 4.4 [#34](https://github.com/kubarskijj/Overwatch-Tracker/issues/34) | Версія 0.1.0, changelog, тег, GitHub Release | V + D | 4.1–4.3 |
+| 4.5 [#35](https://github.com/kubarskijj/Overwatch-Tracker/issues/35) | Перехресне тестування: кожен тестує частину іншого на своєму ПК і заводить баги | V + D | 3.x |
 
 ✅ Готово, коли: інсталятор `v0.1.0` опубліковано; усі ліміти дотримано.
 
 ## Карта залежностей
 
 ```
-0.1 ─┬─ 0.2 ─ 0.3 ─ 0.6
+0.1 ─┬─ 0.2 ─ 0.3 ─ 0.6 ─ 0.7
      ├─ 1.2 ─┬─ 1.4 ──────────────── 3.3
      │       └─ 2.3 ─ 2.4 ─┐
 0.5 ─┴─ 1.1  2.1 ─ 2.2     │

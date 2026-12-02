@@ -8,22 +8,26 @@ cached locally, within the performance budgets.
 
 ## Roles
 
-The work is split **by layer**, so two people can work in parallel with few merge conflicts.
-Who takes which role is decided by the team; swap freely later.
+Tasks are assigned **by difficulty**: the backend, data pipeline, integration and release (the critical path)
+go to **V**; UI components, frontend helpers, static data, i18n, CI and repository settings go to **D**.
+The split still follows layers, so merge conflicts stay rare.
 
-| Role | Owns | Main folders |
-|---|---|---|
-| **Dev A — Backend & data** | Rust core, SQLite, stats source, snapshots, packaging | `apps/desktop/src-tauri/`, `data/` |
-| **Dev B — Frontend & UX** | Svelte UI, design tokens, i18n, frontend domain, CI | `apps/desktop/src/`, `.github/` |
+| Who | GitHub | Takes | Main folders |
+|---|---|---|---|
+| **V — Volodymyr** | `volodaboyar1-star` | Rust core, SQLite, stats source, snapshots, integration, performance, release | `apps/desktop/src-tauri/`, `data/snapshots/` |
+| **D — Dmytro** | `kubarskijj` | Svelte components, `lib/domain`, i18n, static data, CI, repo settings (repo owner) | `apps/desktop/src/`, `data/static/`, `.github/` |
 
 Shared: the **API contract** (Tauri commands + DTOs). It is changed only via a PR that both approve.
+
+Tracking: every task below is a GitHub issue (linked in the `#` column) with a milestone M0–M4,
+on the board [OW Meta — Beta](https://github.com/users/volodaboyar1-star/projects/2). Owner column: **V**, **D**, or ✅ = already done.
 
 ## How we parallelize
 
 1. **Contract first.** In Milestone 0 both agree on command names and DTO shapes (`docs/api.md`).
-2. **Dev B works against a mock.** `lib/api` has a mock implementation returning fixture data with the
+2. **D works against a mock.** `lib/api` has a mock implementation returning fixture data with the
    agreed DTOs, so UI does not wait for the backend.
-3. **Dev A works against tests.** Services and sources are covered by `cargo test` with recorded
+3. **V works against tests.** Services and sources are covered by `cargo test` with recorded
    JSON fixtures, so backend does not wait for the UI.
 4. **Integration points** are explicit (🔗 in the tables below) — the only moments one person blocks the other.
 
@@ -69,12 +73,13 @@ Estimates assume part-time work (~10–15 h/week each). Each row ≈ one issue �
 
 | # | Task | Owner | Depends on |
 |---|---|---|---|
-| 0.1 | Scaffold Tauri 2 + Svelte 5 + TS in `apps/desktop`, pnpm workspace, `.gitignore`, `.gitattributes` | A | — |
-| 0.2 | Lint/format setup: ESLint, Prettier, svelte-check, rustfmt, clippy; `pnpm` scripts from CLAUDE.md | B | 0.1 |
-| 0.3 | GitHub Actions CI: lint + test for TS and Rust on PRs (Windows runner) | B | 0.2 |
-| 0.4 | `docs/api.md` — finalize the API contract above | A + B (pair, ~1 h) | — |
-| 0.5 | **Spike:** verify the stats source (OverFast `/heroes/stats` vs official page): map filter, rank/input params, rate limits, response shape. Write findings to `docs/adr/0001-stats-source.md` | A | — |
-| 0.6 | GitHub setup: labels from CONTRIBUTE.md, PR template, branch protection on `main` (PR + 1 approval + CI green, squash only) | B | 0.3 |
+| 0.1 [#5](https://github.com/kubarskijj/Overwatch-Tracker/issues/5) | Scaffold Tauri 2 + Svelte 5 + TS in `apps/desktop`, pnpm workspace, `.gitignore`, `.gitattributes` | ✅ | — |
+| 0.2 [#6](https://github.com/kubarskijj/Overwatch-Tracker/issues/6) | Lint/format setup: ESLint, Prettier, svelte-check, rustfmt, clippy; `pnpm` scripts from CLAUDE.md | ✅ | 0.1 |
+| 0.3 [#7](https://github.com/kubarskijj/Overwatch-Tracker/issues/7) | GitHub Actions CI: lint + test for TS and Rust on PRs (Windows runner) | D | 0.2 |
+| 0.4 [#8](https://github.com/kubarskijj/Overwatch-Tracker/issues/8) | `docs/api.md` — finalize the API contract above | V + D | — |
+| 0.5 [#9](https://github.com/kubarskijj/Overwatch-Tracker/issues/9) | **Spike:** verify the stats source (OverFast `/heroes/stats` vs official page): map filter, rank/input params, rate limits, response shape. Write findings to `docs/adr/0001-stats-source.md` | V | — |
+| 0.6 [#10](https://github.com/kubarskijj/Overwatch-Tracker/issues/10) | GitHub setup: labels from CONTRIBUTE.md, PR template, branch protection on `main` (PR + 1 approval + CI green, squash only) | D | 0.3 |
+| 0.7 [#36](https://github.com/kubarskijj/Overwatch-Tracker/issues/36) | Move the project board to the repo owner account, link it to the repo, give V admin access | D | — |
 
 ✅ Exit: empty app window opens; CI green; contract and data source agreed.
 
@@ -82,14 +87,14 @@ Estimates assume part-time work (~10–15 h/week each). Each row ≈ one issue �
 
 | # | Task | Owner | Depends on |
 |---|---|---|---|
-| 1.1 | Static data: `data/static/heroes.json`, `maps.json`, `patches.json` | A | 0.5 |
-| 1.2 | SQLite schema + migrations; repositories for heroes/maps/patches/stats | A | 0.1 |
-| 1.3 | Rust domain types + `meta_score()` with unit tests | A | 0.4 |
-| 1.4 | Command `get_catalog` (seed DB from static JSON on first launch) | A | 1.1, 1.2 |
-| 1.5 | `tokens.css` + base styles from DESIGN.md | B | 0.1 |
-| 1.6 | `lib/api` typed wrappers + mock implementation with fixtures | B | 0.4 |
-| 1.7 | `lib/domain`: tier from percentile, rate/delta formatting — with Vitest tests | B | 0.4 |
-| 1.8 | `lib/i18n` (en, uk) with initial keys | B | 0.1 |
+| 1.1 [#11](https://github.com/kubarskijj/Overwatch-Tracker/issues/11) | Static data: `data/static/heroes.json`, `maps.json`, `patches.json` | D | 0.5 |
+| 1.2 [#12](https://github.com/kubarskijj/Overwatch-Tracker/issues/12) | SQLite schema + migrations; repositories for heroes/maps/patches/stats | V | 0.1 |
+| 1.3 [#13](https://github.com/kubarskijj/Overwatch-Tracker/issues/13) | Rust domain types + `meta_score()` with unit tests | V | 0.4 |
+| 1.4 [#14](https://github.com/kubarskijj/Overwatch-Tracker/issues/14) | Command `get_catalog` (seed DB from static JSON on first launch) | V | 1.1, 1.2 |
+| 1.5 [#15](https://github.com/kubarskijj/Overwatch-Tracker/issues/15) | `tokens.css` + base styles from DESIGN.md | ✅ | 0.1 |
+| 1.6 [#16](https://github.com/kubarskijj/Overwatch-Tracker/issues/16) | `lib/api` typed wrappers + mock implementation with fixtures | D | 0.4 |
+| 1.7 [#17](https://github.com/kubarskijj/Overwatch-Tracker/issues/17) | `lib/domain`: tier from percentile, rate/delta formatting — with Vitest tests | D | 0.4 |
+| 1.8 [#18](https://github.com/kubarskijj/Overwatch-Tracker/issues/18) | `lib/i18n` (en, uk) with initial keys | D | 0.1 |
 
 ✅ Exit: backend serves the catalog; frontend has tokens, API client (mocked) and tested domain helpers.
 
@@ -97,13 +102,13 @@ Estimates assume part-time work (~10–15 h/week each). Each row ≈ one issue �
 
 | # | Task | Owner | Depends on |
 |---|---|---|---|
-| 2.1 | `StatsSource` trait + implementation for the chosen source; tests on recorded fixtures | A | 0.5, 1.3 |
-| 2.2 | Rate limiting, generic User-Agent, error mapping to `AppError` | A | 2.1 |
-| 2.3 | Snapshot service: tag with current patch, save to DB; command `refresh_stats` | A | 1.2, 2.1 |
-| 2.4 | Command `get_map_meta` incl. TTL (`isStale`) and deltas vs previous patch | A | 2.3 |
-| 2.5 | Layout: `TopBar` (selects), `MapSidebar` (search, groups, keyboard) | B | 1.5, 1.6 |
-| 2.6 | `RoleColumn`, `HeroRow`, `TierBadge`, `Delta`; responsive tabs < 1100 px | B | 1.7 |
-| 2.7 | App store (`*.svelte.ts`): selected patch/map/filters, persisted between launches | B | 1.6 |
+| 2.1 [#19](https://github.com/kubarskijj/Overwatch-Tracker/issues/19) | `StatsSource` trait + implementation for the chosen source; tests on recorded fixtures | V | 0.5, 1.3 |
+| 2.2 [#20](https://github.com/kubarskijj/Overwatch-Tracker/issues/20) | Rate limiting, generic User-Agent, error mapping to `AppError` | V | 2.1 |
+| 2.3 [#21](https://github.com/kubarskijj/Overwatch-Tracker/issues/21) | Snapshot service: tag with current patch, save to DB; command `refresh_stats` | V | 1.2, 2.1 |
+| 2.4 [#22](https://github.com/kubarskijj/Overwatch-Tracker/issues/22) | Command `get_map_meta` incl. TTL (`isStale`) and deltas vs previous patch | V | 2.3 |
+| 2.5 [#23](https://github.com/kubarskijj/Overwatch-Tracker/issues/23) | Layout: `TopBar` (selects), `MapSidebar` (search, groups, keyboard) | D | 1.5, 1.6 |
+| 2.6 [#24](https://github.com/kubarskijj/Overwatch-Tracker/issues/24) | `RoleColumn`, `HeroRow`, `TierBadge`, `Delta`; responsive tabs < 1100 px | D | 1.7 |
+| 2.7 [#25](https://github.com/kubarskijj/Overwatch-Tracker/issues/25) | App store (`*.svelte.ts`): selected patch/map/filters, persisted between launches | D | 1.6 |
 
 ✅ Exit: backend returns real meta for a map; UI renders the full main screen on mock data.
 
@@ -111,11 +116,11 @@ Estimates assume part-time work (~10–15 h/week each). Each row ≈ one issue �
 
 | # | Task | Owner | Depends on |
 |---|---|---|---|
-| 3.1 | 🔗 Switch `lib/api` from mock to real commands; fix contract mismatches together | B (A reviews) | 2.4, 2.7 |
-| 3.2 | UI states: first launch, stale banner, refreshing, offline/error, empty — per DESIGN.md | B | 3.1 |
-| 3.3 | Hero portrait download + disk cache (WebP), served to UI | A | 1.4 |
-| 3.4 | Seed snapshots: fetch current patch for all maps → `data/snapshots/<patch>.json`; import on first launch | A | 2.3 |
-| 3.5 | About screen: source, last refresh, disclaimer, version | B | 3.1 |
+| 3.1 [#26](https://github.com/kubarskijj/Overwatch-Tracker/issues/26) | 🔗 Switch `lib/api` from mock to real commands; fix contract mismatches together | V (D reviews) | 2.4, 2.7 |
+| 3.2 [#27](https://github.com/kubarskijj/Overwatch-Tracker/issues/27) | UI states: first launch, stale banner, refreshing, offline/error, empty — per DESIGN.md | D | 3.1 |
+| 3.3 [#28](https://github.com/kubarskijj/Overwatch-Tracker/issues/28) | Hero portrait download + disk cache (WebP), served to UI | V | 1.4 |
+| 3.4 [#29](https://github.com/kubarskijj/Overwatch-Tracker/issues/29) | Seed snapshots: fetch current patch for all maps → `data/snapshots/<patch>.json`; import on first launch | V | 2.3 |
+| 3.5 [#30](https://github.com/kubarskijj/Overwatch-Tracker/issues/30) | About screen: source, last refresh, disclaimer, version | D | 3.1 |
 
 ✅ Exit: end-to-end flow works on real data, offline after first refresh.
 
@@ -123,18 +128,18 @@ Estimates assume part-time work (~10–15 h/week each). Each row ≈ one issue �
 
 | # | Task | Owner | Depends on |
 |---|---|---|---|
-| 4.1 | Performance check vs budgets (RAM idle, cold start, switch < 100 ms, installer size); fix regressions; results in PR | A | 3.x |
-| 4.2 | Accessibility pass: focus order, focus ring, shortcuts (`Ctrl+K`, `Ctrl+R`, `1/2/3`), contrast | B | 3.2 |
-| 4.3 | Release workflow: GitHub Action builds Windows installer on tag `v*` | B | 0.3 |
-| 4.4 | Version bump to 0.1.0, changelog, tag, GitHub Release | A + B | 4.1–4.3 |
-| 4.5 | Cross-testing: each tests the other's area on own PC, files bugs | A + B | 3.x |
+| 4.1 [#31](https://github.com/kubarskijj/Overwatch-Tracker/issues/31) | Performance check vs budgets (RAM idle, cold start, switch < 100 ms, installer size); fix regressions; results in PR | V | 3.x |
+| 4.2 [#32](https://github.com/kubarskijj/Overwatch-Tracker/issues/32) | Accessibility pass: focus order, focus ring, shortcuts (`Ctrl+K`, `Ctrl+R`, `1/2/3`), contrast | D | 3.2 |
+| 4.3 [#33](https://github.com/kubarskijj/Overwatch-Tracker/issues/33) | Release workflow: GitHub Action builds Windows installer on tag `v*` | V | 0.3 |
+| 4.4 [#34](https://github.com/kubarskijj/Overwatch-Tracker/issues/34) | Version bump to 0.1.0, changelog, tag, GitHub Release | V + D | 4.1–4.3 |
+| 4.5 [#35](https://github.com/kubarskijj/Overwatch-Tracker/issues/35) | Cross-testing: each tests the other's area on own PC, files bugs | V + D | 3.x |
 
 ✅ Exit: `v0.1.0` installer published; all budgets met.
 
 ## Dependency map
 
 ```
-0.1 ─┬─ 0.2 ─ 0.3 ─ 0.6
+0.1 ─┬─ 0.2 ─ 0.3 ─ 0.6 ─ 0.7
      ├─ 1.2 ─┬─ 1.4 ──────────────── 3.3
      │       └─ 2.3 ─ 2.4 ─┐
 0.5 ─┴─ 1.1  2.1 ─ 2.2     │
