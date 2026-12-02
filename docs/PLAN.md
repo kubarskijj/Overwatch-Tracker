@@ -31,36 +31,10 @@ on the board [OW Meta — Beta](https://github.com/users/volodaboyar1-star/proje
    JSON fixtures, so backend does not wait for the UI.
 4. **Integration points** are explicit (🔗 in the tables below) — the only moments one person blocks the other.
 
-## API contract (draft, to be finalized in M0)
+## API contract
 
-```ts
-// Commands (lib/api ↔ src-tauri/commands)
-getCatalog(): Promise<Catalog>                       // heroes, maps, patches — static, from DB
-getMapMeta(q: MetaQuery): Promise<MapMeta>           // local DB only, never network
-refreshStats(f: StatsFilters): Promise<RefreshResult> // network → snapshot → DB
-
-type Role = "tank" | "damage" | "support";
-interface Catalog { heroes: Hero[]; maps: GameMap[]; patches: Patch[] }
-interface Hero    { id: string; name: string; role: Role; portraitUrl: string }
-interface GameMap { id: string; name: string; mode: string }
-interface Patch   { version: string; releasedAt: string }           // ISO date
-
-interface StatsFilters { rankTier: string; input: "pc" | "console" }
-interface MetaQuery extends StatsFilters { patch: string; mapId: string }
-
-interface MapMeta {
-  entries: HeroMeta[];
-  fetchedAt: string | null;   // null = no data yet
-  isStale: boolean;           // older than TTL
-}
-interface HeroMeta {
-  heroId: string; role: Role;
-  winRate: number; pickRate: number; metaScore: number;
-  winRateDelta: number | null; pickRateDelta: number | null;  // vs previous patch
-  lowSample: boolean;
-}
-interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number }
-```
+Final contract (commands, DTOs, errors, conventions): **[docs/api.md](api.md)**.
+It changes only through a PR that both approve.
 
 Decision: `metaScore` is computed in **Rust `domain`**; tier letters (S–D) are derived from it in
 **TS `lib/domain`** (presentation concern, see DESIGN.md).

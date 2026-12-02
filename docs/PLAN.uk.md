@@ -31,36 +31,10 @@ Blizzard, з локальним кешем і в межах лімітів пр�
    тож бекенд не чекає на UI.
 4. **Точки інтеграції** позначені явно (🔗 у таблицях нижче): тільки в ці моменти один блокує іншого.
 
-## API-контракт (чернетка, фіналізуємо в M0)
+## API-контракт
 
-```ts
-// Команди (lib/api ↔ src-tauri/commands)
-getCatalog(): Promise<Catalog>                       // герої, мапи, патчі — статичні, з БД
-getMapMeta(q: MetaQuery): Promise<MapMeta>           // тільки локальна БД, ніколи мережа
-refreshStats(f: StatsFilters): Promise<RefreshResult> // мережа → знімок → БД
-
-type Role = "tank" | "damage" | "support";
-interface Catalog { heroes: Hero[]; maps: GameMap[]; patches: Patch[] }
-interface Hero    { id: string; name: string; role: Role; portraitUrl: string }
-interface GameMap { id: string; name: string; mode: string }
-interface Patch   { version: string; releasedAt: string }           // ISO-дата
-
-interface StatsFilters { rankTier: string; input: "pc" | "console" }
-interface MetaQuery extends StatsFilters { patch: string; mapId: string }
-
-interface MapMeta {
-  entries: HeroMeta[];
-  fetchedAt: string | null;   // null = даних ще немає
-  isStale: boolean;           // старше за TTL
-}
-interface HeroMeta {
-  heroId: string; role: Role;
-  winRate: number; pickRate: number; metaScore: number;
-  winRateDelta: number | null; pickRateDelta: number | null;  // відносно попереднього патча
-  lowSample: boolean;
-}
-interface RefreshResult { patch: string; fetchedAt: string; entriesSaved: number }
-```
+Остаточний контракт (команди, DTO, помилки, домовленості): **[docs/api.md](api.md)**.
+Змінюється лише через PR, який схвалюють обоє.
 
 Рішення: `metaScore` рахується в **Rust `domain`**; літери тірів (S–D) виводяться з нього в
 **TS `lib/domain`** (це питання подання, див. DESIGN.md).
