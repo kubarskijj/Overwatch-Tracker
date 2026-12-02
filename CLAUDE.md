@@ -25,7 +25,7 @@ The app must be **light and fast**. Treat these as hard budgets; a PR that break
 
 | Metric | Budget |
 |---|---|
-| Idle RAM (whole app) | < 100 MB |
+| Idle RAM (whole app, incl. all WebView2 processes, private bytes) | < 150 MB (empty skeleton: ~130 MB, our Rust process ~5 MB) |
 | Cold start to interactive UI | < 1.5 s |
 | Switching map / patch | < 100 ms (served from local DB, no network) |
 | Installer size | < 15 MB |
