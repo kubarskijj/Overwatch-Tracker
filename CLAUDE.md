@@ -2,6 +2,9 @@
 
 > Ukrainian translation: [CLAUDE.uk.md](CLAUDE.uk.md). **This English file is the source of truth** —
 > when you change a rule here, update the translation in the same commit.
+>
+> Related docs: [DESIGN.md](DESIGN.md) — UI/UX rules and design tokens (read before any UI work);
+> [CONTRIBUTE.md](CONTRIBUTE.md) — setup, PR process, review, releases.
 
 ## Project
 
