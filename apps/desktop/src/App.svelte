@@ -8,7 +8,6 @@
     type ApiError,
     type AppInfo,
     type Catalog,
-    type MapMeta,
   } from '$lib/api';
   import AboutScreen from '$lib/components/AboutScreen.svelte';
   import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
@@ -16,64 +15,43 @@
   import MetaArea from '$lib/components/MetaArea.svelte';
   import StatusBanner from '$lib/components/StatusBanner.svelte';
   import TopBar from '$lib/components/TopBar.svelte';
-  import { needsInitialRefresh, screenState } from '$lib/domain/screen';
+  import { screenState } from '$lib/domain/screen';
   import { i18n } from '$lib/stores/i18n.svelte';
+  import { MetaStore } from '$lib/stores/meta.svelte';
   import { selection } from '$lib/stores/selection.svelte';
 
   let appInfo = $state<AppInfo | null>(null);
   let catalog = $state<Catalog | null>(null);
-  let meta = $state<MapMeta | null>(null);
-  let error = $state<ApiError | null>(null);
-  let refreshing = $state(false);
-  let now = $state(new Date());
+  /** Catalog or app info could not be read: nothing can be shown. */
+  let appError = $state<ApiError | null>(null);
   /** The main area shows the meta, or the About screen instead of it. */
   let view = $state<'meta' | 'about'>('meta');
   let sidebar: MapSidebar | undefined = $state();
-  /** Only the latest getMapMeta call may write `meta`: an older answer is for another map. */
-  let latestLoad = 0;
 
   const t = $derived(i18n.t);
   const currentMap = $derived(catalog?.maps.find((map) => map.id === selection.current?.mapId));
   const latestPatch = $derived(catalog?.patches[0]?.version);
   const isCurrentPatch = $derived(selection.current?.patch === latestPatch);
-  const screen = $derived(screenState({ meta, error, refreshing, isCurrentPatch }));
+  const metaStore = new MetaStore(
+    () => (selection.current ? { query: selection.current, isCurrentPatch } : null),
+    { getMapMeta, refreshStats },
+  );
+  const screen = $derived(
+    screenState({
+      meta: metaStore.meta,
+      error: metaStore.error,
+      refreshing: metaStore.refreshing,
+      isCurrentPatch,
+    }),
+  );
+  const refresh = () => metaStore.refresh();
 
   async function loadApp(): Promise<void> {
     try {
       [appInfo, catalog] = await Promise.all([getAppInfo(), getCatalog()]);
       selection.restore(catalog);
     } catch (caught) {
-      error = toApiError(caught);
-    }
-  }
-
-  async function loadMeta(): Promise<void> {
-    const query = selection.current;
-    if (!query) return;
-    const load = ++latestLoad;
-    try {
-      const loaded = await getMapMeta({ ...query });
-      if (load !== latestLoad) return;
-      meta = loaded;
-      now = new Date();
-      error = null;
-      if (needsInitialRefresh(loaded, isCurrentPatch)) await refresh();
-    } catch (caught) {
-      if (load === latestLoad) error = toApiError(caught);
-    }
-  }
-
-  async function refresh(): Promise<void> {
-    const query = selection.current;
-    if (!query || refreshing) return;
-    refreshing = true;
-    try {
-      await refreshStats({ ...query });
-      await loadMeta();
-    } catch (caught) {
-      error = toApiError(caught);
-    } finally {
-      refreshing = false;
+      appError = toApiError(caught);
     }
   }
 
@@ -81,7 +59,7 @@
 
   // Reload whenever the selection changes; reading selection.current subscribes this effect.
   $effect(() => {
-    if (selection.current) loadMeta();
+    if (selection.current) metaStore.load();
   });
 </script>
 
@@ -93,9 +71,9 @@
       appName={appInfo.name}
       patches={catalog.patches}
       selection={selection.current}
-      fetchedAt={meta?.fetchedAt ?? null}
-      {refreshing}
-      {now}
+      fetchedAt={metaStore.meta?.fetchedAt ?? null}
+      refreshing={metaStore.refreshing}
+      now={new Date(metaStore.loadedAt)}
       onchange={(change) => selection.update(change)}
       onrefresh={refresh}
       onabout={() => (view = 'about')}
@@ -113,7 +91,7 @@
       {#if view === 'about'}
         <AboutScreen
           {appInfo}
-          lastRefresh={meta?.fetchedAt ?? null}
+          lastRefresh={metaStore.meta?.fetchedAt ?? null}
           onclose={() => (view = 'meta')}
         />
       {:else}
@@ -122,7 +100,7 @@
         {/if}
         <MetaArea
           {screen}
-          {meta}
+          meta={metaStore.meta}
           heroes={catalog.heroes}
           patch={selection.current.patch}
           onrefresh={refresh}
@@ -131,9 +109,9 @@
       {/if}
     </main>
   </div>
-{:else if error}
+{:else if appError}
   <div class="content">
-    <StatusBanner tone="error" message={t(`error.${error.kind}`)} details={error.message} />
+    <StatusBanner tone="error" message={t(`error.${appError.kind}`)} details={appError.message} />
   </div>
 {/if}
 
