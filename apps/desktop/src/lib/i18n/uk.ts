@@ -45,6 +45,9 @@ export const uk: Messages = {
   'stat.winRate': 'Відсоток перемог',
   'stat.pickRate': 'Частота вибору',
   'stat.lowSample': 'Мала вибірка: дані можуть бути неточними',
+  'stat.fetchedAt': 'Отримано {time}',
+  'tier.label': 'Тір {tier}',
+  'roles.label': 'Ролі',
 
   'status.loading': 'Завантаження статистики…',
   'status.refreshing': 'Оновлення…',

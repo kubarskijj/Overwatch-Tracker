@@ -11,6 +11,7 @@
     type MapMeta,
   } from '$lib/api';
   import MapSidebar from '$lib/components/MapSidebar.svelte';
+  import MetaBoard from '$lib/components/MetaBoard.svelte';
   import TopBar from '$lib/components/TopBar.svelte';
   import { i18n } from '$lib/stores/i18n.svelte';
   import { selection } from '$lib/stores/selection.svelte';
@@ -92,6 +93,9 @@
       {#if error}
         <p class="error" title={error.message}>{t(`error.${error.kind}`)}</p>
       {/if}
+      {#if meta}
+        <MetaBoard entries={meta.entries} heroes={catalog.heroes} fetchedAt={meta.fetchedAt} />
+      {/if}
     </main>
   </div>
 {:else if error}
@@ -118,7 +122,7 @@
   }
 
   h1 {
-    margin: 0;
+    margin: 0 0 var(--space-4);
     font-size: var(--text-xl);
     line-height: var(--leading-xl);
   }

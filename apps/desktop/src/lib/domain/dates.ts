@@ -23,3 +23,12 @@ export function formatDate(isoDate: string, locale: string): string {
     new Date(`${isoDate}T00:00:00Z`),
   );
 }
+
+/** A timestamp from the API (RFC 3339) in the given locale and the local time zone. */
+export function formatDateTime(timestamp: string, locale: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+  }).format(new Date(timestamp));
+}
