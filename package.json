@@ -8,6 +8,7 @@
   "scripts": {
     "tauri": "pnpm --filter @ow-meta/desktop tauri",
     "dev": "pnpm --filter @ow-meta/desktop tauri dev",
+    "dev:ui": "pnpm --filter @ow-meta/desktop dev",
     "build": "pnpm --filter @ow-meta/desktop tauri build",
     "lint": "pnpm --filter @ow-meta/desktop lint",
     "check": "pnpm --filter @ow-meta/desktop check",
