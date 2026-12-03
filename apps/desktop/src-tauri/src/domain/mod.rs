@@ -5,5 +5,6 @@ mod types;
 
 pub use meta_score::{MIN_SAMPLE_PICK_RATE, is_low_sample, meta_score};
 pub use types::{
-    GameMap, Hero, HeroMapStat, Input, MapMode, Patch, RankTier, Region, Role, StatsFilters,
+    GameMap, Hero, HeroMapStat, HeroRates, Input, MapMode, Patch, RankTier, Region, Role,
+    SnapshotKey, StatsFilters,
 };
