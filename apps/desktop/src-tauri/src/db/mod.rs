@@ -13,7 +13,9 @@ use rusqlite::Connection;
 
 use crate::error::AppError;
 
-pub use catalog::{all_heroes, all_maps, all_patches, upsert_heroes, upsert_maps, upsert_patches};
+pub use catalog::{
+    all_heroes, all_maps, all_patches, find_hero, upsert_heroes, upsert_maps, upsert_patches,
+};
 pub use stats::{read_snapshot, replace_snapshot};
 
 /// File name inside the app data directory.

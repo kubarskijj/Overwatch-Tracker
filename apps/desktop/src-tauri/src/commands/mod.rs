@@ -2,4 +2,5 @@
 
 pub mod app;
 pub mod catalog;
+pub mod portraits;
 pub mod stats;

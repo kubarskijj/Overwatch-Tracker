@@ -11,6 +11,8 @@ use crate::db::{self, Database};
 use crate::domain::{GameMap, Hero, Patch};
 use crate::error::AppError;
 
+use super::portrait_url;
+
 const HEROES_JSON: &str = include_str!("../../../../../data/static/heroes.json");
 const MAPS_JSON: &str = include_str!("../../../../../data/static/maps.json");
 const PATCHES_JSON: &str = include_str!("../../../../../data/static/patches.json");
@@ -57,11 +59,19 @@ pub fn seed_catalog(connection: &mut Connection) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The catalog as stored, in contract order.
+/// The catalog as stored, in contract order. Portrait URLs point at the app's portrait
+/// scheme (cached on disk); the DB keeps the remote URL to download from.
 pub async fn get_catalog(db: &Arc<Database>) -> Result<Catalog, AppError> {
     db.with_blocking(|connection| {
+        let heroes = db::all_heroes(connection)?
+            .into_iter()
+            .map(|hero| Hero {
+                portrait_url: portrait_url(&hero.id),
+                ..hero
+            })
+            .collect();
         Ok(Catalog {
-            heroes: db::all_heroes(connection)?,
+            heroes,
             maps: db::all_maps(connection)?,
             patches: db::all_patches(connection)?,
         })

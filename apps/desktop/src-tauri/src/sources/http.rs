@@ -45,6 +45,16 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     Some(Duration::from_secs(seconds))
 }
 
+/// The body of a GET, for files such as portraits. A non-success status is an error
+/// (`RateLimited` for 429, `Status` otherwise).
+pub async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, SourceError> {
+    let response = client.get(url).send().await?;
+    if !response.status().is_success() {
+        return Err(status_error(&response));
+    }
+    Ok(response.bytes().await?.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

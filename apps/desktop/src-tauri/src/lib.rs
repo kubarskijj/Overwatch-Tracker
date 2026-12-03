@@ -19,10 +19,21 @@ pub fn run() -> tauri::Result<()> {
             // Migrations and seeding run here, before any command can touch the DB.
             let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
             database.with(services::seed_catalog)?;
-            app.manage(state::stats_refresher(Arc::clone(&database))?);
+            let client = state::http_client()?;
+            let portrait_dir = app.path().app_cache_dir()?.join("portraits");
+            app.manage(services::Portraits::new(
+                Arc::clone(&database),
+                client.clone(),
+                portrait_dir,
+            ));
+            app.manage(state::stats_refresher(Arc::clone(&database), client));
             app.manage(database);
             Ok(())
         })
+        .register_asynchronous_uri_scheme_protocol(
+            services::PORTRAIT_SCHEME,
+            commands::portraits::handle,
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
             commands::catalog::get_catalog,
