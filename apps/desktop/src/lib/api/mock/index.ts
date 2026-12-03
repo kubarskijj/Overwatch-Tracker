@@ -14,8 +14,16 @@ import { CATALOG, REFRESH_RATES, SNAPSHOTS, type Rates } from './fixtures';
 /** Same TTL as the backend (CLAUDE.md → Data). */
 const STATS_TTL_MS = 6 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-/** Stand-in for the backend constant; the real value comes with task 1.3. */
-const MIN_SAMPLE_PICK_RATE = 5;
+/** Same as the backend `domain::MIN_SAMPLE_PICK_RATE`. */
+const MIN_SAMPLE_PICK_RATE = 2;
+/** Constants of the backend `domain::meta_score` (ADR 0002). */
+const PICK_RATE_CONFIDENCE = 5;
+const WIN_EDGE_WEIGHT = 10;
+const POPULARITY_WEIGHT = 0.5;
+const EVEN_WIN_RATE = 50;
+const MAX_RATE = 100;
+/** Deltas are rounded to hundredths of a point, as in the backend. */
+const DELTA_PRECISION = 100;
 /** A refresh takes a moment, so the UI can show its refreshing state. */
 const REFRESH_DELAY_MS = 800;
 
@@ -39,13 +47,17 @@ function invalidInput(message: string): ApiError {
   return { kind: 'invalid-input', message };
 }
 
-/** Placeholder until `domain::meta_score` (task 1.3): pick rate weighted by win rate. */
-function placeholderMetaScore(pickRate: number, winRate: number): number {
-  return Math.round(((pickRate * winRate) / 50) * 10) / 10;
+/** Mirror of the backend `domain::meta_score` (ADR 0002), so the browser preview ranks the same. */
+function metaScore(winRate: number, pickRate: number): number {
+  const trust = pickRate / (pickRate + PICK_RATE_CONFIDENCE);
+  const edge = (winRate - EVEN_WIN_RATE) * trust;
+  const popularity = (MAX_RATE * Math.log1p(pickRate)) / Math.log1p(MAX_RATE);
+  return WIN_EDGE_WEIGHT * edge + POPULARITY_WEIGHT * popularity;
 }
 
 function roundDelta(current: number, previous: number | undefined): number | null {
-  return previous === undefined ? null : Math.round((current - previous) * 10) / 10;
+  if (previous === undefined) return null;
+  return Math.round((current - previous) * DELTA_PRECISION) / DELTA_PRECISION;
 }
 
 function toEntries(rates: Rates, previous: Rates | undefined): HeroMeta[] {
@@ -59,7 +71,7 @@ function toEntries(rates: Rates, previous: Rates | undefined): HeroMeta[] {
       role: hero.role,
       winRate,
       pickRate,
-      metaScore: placeholderMetaScore(pickRate, winRate),
+      metaScore: metaScore(winRate, pickRate),
       winRateDelta: roundDelta(winRate, before?.[1]),
       pickRateDelta: roundDelta(pickRate, before?.[0]),
       lowSample: pickRate < MIN_SAMPLE_PICK_RATE,
