@@ -54,13 +54,14 @@ export const en = {
   'status.refreshing': 'Refreshing…',
   'status.updatedAt': 'Updated {time}',
   'status.stale': 'Stats are older than 6 hours.',
+  'status.showingCached': 'Showing cached stats.',
   'status.empty': 'No stats for this map in patch {patch}.',
 
   'error.invalid-input': 'Invalid request.',
-  'error.network': 'No connection. Showing cached stats.',
+  'error.network': 'No connection.',
   'error.rate-limited': 'Too many requests. Try again in a minute.',
-  'error.source-unavailable': 'The stats source is unavailable. Showing cached stats.',
-  'error.source-format': 'The stats source changed its format. Showing cached stats.',
+  'error.source-unavailable': 'The stats source is unavailable.',
+  'error.source-format': 'The stats source changed its format.',
   'error.storage': 'Could not read or save local data.',
   'error.internal': 'Something went wrong.',
 
