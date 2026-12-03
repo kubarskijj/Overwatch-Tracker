@@ -170,7 +170,7 @@ impl<S: StatsSource + Sync> Refresher<S> {
 }
 
 /// `"YYYY-MM-DD"` of `now`, the format of `Patch::released_at`.
-fn today(now: OffsetDateTime) -> String {
+pub(super) fn today(now: OffsetDateTime) -> String {
     let date = now.date();
     format!(
         "{:04}-{:02}-{:02}",
