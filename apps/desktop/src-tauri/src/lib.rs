@@ -26,6 +26,7 @@ pub fn run() -> tauri::Result<()> {
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
             commands::catalog::get_catalog,
+            commands::stats::get_map_meta,
             commands::stats::refresh_stats
         ])
         .run(tauri::generate_context!())
