@@ -37,6 +37,7 @@ export const uk: Messages = {
 
   'action.refresh': 'Оновити',
   'action.showLatestPatch': 'Показати останній патч',
+  'action.back': 'Назад до мети',
 
   'maps.title': 'Мапи',
   'maps.search': 'Пошук мап',
@@ -66,6 +67,8 @@ export const uk: Messages = {
 
   'about.title': 'Про застосунок',
   'about.version': 'Версія {version}',
+  'about.sourceLabel': 'Джерело даних',
+  'about.never': 'ще не було',
   'about.source': 'Дані: офіційна статистика героїв Overwatch.',
   'about.lastRefresh': 'Останнє оновлення: {time}',
   'about.disclaimer':
