@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatAge, formatDate } from './dates';
+import { formatAge, formatDate, formatDateTime } from './dates';
 
 const NOW = new Date('2026-12-03T12:00:00Z');
 
@@ -39,5 +39,11 @@ describe('formatDate', () => {
   it('formats an API date in the locale without shifting the day', () => {
     expect(formatDate('2026-11-18', 'en')).toBe('Nov 18, 2026');
     expect(formatDate('2026-01-01', 'en')).toBe('Jan 1, 2026');
+  });
+});
+
+describe('formatDateTime', () => {
+  it('formats a timestamp with date and time', () => {
+    expect(formatDateTime('2026-12-03T09:05:00Z', 'en', 'UTC')).toBe('Dec 3, 2026, 9:05 AM');
   });
 });

@@ -46,6 +46,9 @@ export const en = {
   'stat.winRate': 'Win rate',
   'stat.pickRate': 'Pick rate',
   'stat.lowSample': 'Low sample size: treat with caution',
+  'stat.fetchedAt': 'Fetched {time}',
+  'tier.label': 'Tier {tier}',
+  'roles.label': 'Roles',
 
   'status.loading': 'Loading stats…',
   'status.refreshing': 'Refreshing…',
