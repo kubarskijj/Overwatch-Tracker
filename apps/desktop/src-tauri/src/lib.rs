@@ -16,14 +16,16 @@ use tauri::Manager;
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .setup(|app| {
-            // Migrations run here, before any command can touch the DB.
+            // Migrations and seeding run here, before any command can touch the DB.
             let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
+            database.with(services::seed_catalog)?;
             app.manage(state::stats_refresher(Arc::clone(&database))?);
             app.manage(database);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
+            commands::catalog::get_catalog,
             commands::stats::refresh_stats
         ])
         .run(tauri::generate_context!())
