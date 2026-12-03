@@ -39,6 +39,7 @@ export const en = {
   'action.refresh': 'Refresh',
   'action.showLatestPatch': 'Show latest patch',
 
+  'maps.title': 'Maps',
   'maps.search': 'Search maps',
   'maps.noResults': 'No maps found',
 

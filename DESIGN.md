@@ -82,6 +82,7 @@ Numbers (rates, deltas) use `font-variant-numeric: tabular-nums` so columns line
 
 - Spacing scale (4 px base): `--space-1: 4px`, `-2: 8px`, `-3: 12px`, `-4: 16px`, `-6: 24px`, `-8: 32px`.
 - Radius: `--radius-sm: 4px` (badges), `--radius-md: 8px` (cards, inputs).
+- Border width: `--border-width: 1px` for dividers and outlines.
 - Elevation: borders instead of shadows; one shadow token `--shadow-popover` for dropdowns only.
 - Motion: `--duration-fast: 120ms`, `--easing: cubic-bezier(.2,.8,.2,1)`. Only `opacity` and
   `transform` are animated. Respect `prefers-reduced-motion: reduce` → no animation.
