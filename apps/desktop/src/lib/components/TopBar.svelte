@@ -2,6 +2,7 @@
   import type { Patch } from '$lib/api';
   import { formatAge, formatDate } from '$lib/domain/dates';
   import { INPUTS, RANK_TIERS, REGIONS, type Selection } from '$lib/domain/selection';
+  import { SHORTCUT_KEYS } from '$lib/domain/shortcuts';
   import { i18n } from '$lib/stores/i18n.svelte';
   import InfoIcon from './InfoIcon.svelte';
   import RefreshIcon from './RefreshIcon.svelte';
@@ -84,7 +85,8 @@
     class="refresh"
     class:refreshing
     type="button"
-    title={t('action.refresh')}
+    title="{t('action.refresh')} (Ctrl+R)"
+    aria-keyshortcuts={SHORTCUT_KEYS.refresh}
     aria-label={updated ? `${t('action.refresh')}. ${updated}` : t('action.refresh')}
     aria-busy={refreshing}
     disabled={refreshing}

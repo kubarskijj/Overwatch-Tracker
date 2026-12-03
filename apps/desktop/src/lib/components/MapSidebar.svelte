@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GameMap } from '$lib/api';
   import { groupMaps } from '$lib/domain/maps';
+  import { SHORTCUT_KEYS } from '$lib/domain/shortcuts';
   import { i18n } from '$lib/stores/i18n.svelte';
   import MapModeHeading from './MapModeHeading.svelte';
 
@@ -14,6 +15,13 @@
 
   let query = $state('');
   let list: HTMLElement | undefined = $state();
+  let search: HTMLInputElement | undefined = $state();
+
+  /** For the `Ctrl+K` shortcut: focus the search and select its text for a new query. */
+  export function focusSearch(): void {
+    search?.focus();
+    search?.select();
+  }
 
   const t = $derived(i18n.t);
   const groups = $derived(groupMaps(maps, query));
@@ -53,6 +61,9 @@
     type="search"
     placeholder={t('maps.search')}
     aria-label={t('maps.search')}
+    aria-keyshortcuts={SHORTCUT_KEYS.focusSearch}
+    title="{t('maps.search')} (Ctrl+K)"
+    bind:this={search}
     bind:value={query}
     onkeydown={handleSearchKey}
   />
@@ -130,6 +141,11 @@
     font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
+  }
+
+  /* Inset ring: the scrolling list would clip an outer one. */
+  .map:focus-visible {
+    outline-offset: calc(var(--border-width) * -2);
   }
 
   .map:hover {
