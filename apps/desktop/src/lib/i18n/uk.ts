@@ -38,6 +38,7 @@ export const uk: Messages = {
   'action.refresh': 'Оновити',
   'action.showLatestPatch': 'Показати останній патч',
 
+  'maps.title': 'Мапи',
   'maps.search': 'Пошук мап',
   'maps.noResults': 'Мап не знайдено',
 

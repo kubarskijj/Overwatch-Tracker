@@ -48,6 +48,7 @@
   --space-8: 32px;
 
   /* Shape and elevation */
+  --border-width: 1px;
   --radius-sm: 4px;
   --radius-md: 8px;
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 40%);
