@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # Every PR, not only those into main: stacked PRs (base = another feature branch) need checks too.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
