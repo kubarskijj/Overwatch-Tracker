@@ -2,6 +2,7 @@
 
 mod commands;
 pub mod domain;
+pub mod error;
 pub mod sources;
 
 /// Builds and runs the Tauri application until the last window is closed.

@@ -1,12 +1,16 @@
 //! External stats sources behind one trait, so the source can be swapped (ADR 0001).
 
+mod http;
 mod overfast;
+mod throttled;
 
 use std::future::Future;
 
 use crate::domain::StatsFilters;
 
+pub use http::{USER_AGENT, build_client};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
+pub use throttled::{RetryPolicy, ThrottledSource};
 
 /// One query to a source: a map and the stats filters. The source always answers for the
 /// current patch; the snapshot service tags the result with it.
@@ -26,7 +30,7 @@ pub struct HeroRates {
     pub win_rate: f64,
 }
 
-/// Why a source could not deliver. Mapped to user-facing error kinds in task 2.2.
+/// Why a source could not deliver. `AppError` maps it to the kinds the UI shows.
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
     /// No answer: offline, DNS, timeout, TLS.
