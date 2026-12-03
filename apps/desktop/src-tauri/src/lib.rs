@@ -4,7 +4,11 @@ mod commands;
 pub mod db;
 pub mod domain;
 pub mod error;
+pub mod services;
 pub mod sources;
+mod state;
+
+use std::sync::Arc;
 
 use tauri::Manager;
 
@@ -13,10 +17,14 @@ pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .setup(|app| {
             // Migrations run here, before any command can touch the DB.
-            let database = db::Database::open(&app.path().app_data_dir()?)?;
+            let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
+            app.manage(state::stats_refresher(Arc::clone(&database))?);
             app.manage(database);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::app::get_app_info])
+        .invoke_handler(tauri::generate_handler![
+            commands::app::get_app_info,
+            commands::stats::refresh_stats
+        ])
         .run(tauri::generate_context!())
 }
