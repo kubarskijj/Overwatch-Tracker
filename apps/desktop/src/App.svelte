@@ -10,6 +10,7 @@
     type Catalog,
     type MapMeta,
   } from '$lib/api';
+  import AboutScreen from '$lib/components/AboutScreen.svelte';
   import MapSidebar from '$lib/components/MapSidebar.svelte';
   import MetaArea from '$lib/components/MetaArea.svelte';
   import StatusBanner from '$lib/components/StatusBanner.svelte';
@@ -24,6 +25,8 @@
   let error = $state<ApiError | null>(null);
   let refreshing = $state(false);
   let now = $state(new Date());
+  /** The main area shows the meta, or the About screen instead of it. */
+  let view = $state<'meta' | 'about'>('meta');
   /** Only the latest getMapMeta call may write `meta`: an older answer is for another map. */
   let latestLoad = 0;
 
@@ -91,24 +94,36 @@
       {now}
       onchange={(change) => selection.update(change)}
       onrefresh={refresh}
+      onabout={() => (view = 'about')}
     />
     <MapSidebar
       maps={catalog.maps}
       selectedMapId={selection.current.mapId}
-      onselect={(mapId) => selection.update({ mapId })}
+      onselect={(mapId) => {
+        selection.update({ mapId });
+        view = 'meta';
+      }}
     />
     <main class="content">
-      {#if currentMap}
-        <h1>{currentMap.name} · {t(`mode.${currentMap.mode}`)}</h1>
+      {#if view === 'about'}
+        <AboutScreen
+          {appInfo}
+          lastRefresh={meta?.fetchedAt ?? null}
+          onclose={() => (view = 'meta')}
+        />
+      {:else}
+        {#if currentMap}
+          <h1>{currentMap.name} · {t(`mode.${currentMap.mode}`)}</h1>
+        {/if}
+        <MetaArea
+          {screen}
+          {meta}
+          heroes={catalog.heroes}
+          patch={selection.current.patch}
+          onrefresh={refresh}
+          onshowlatest={() => latestPatch && selection.update({ patch: latestPatch })}
+        />
       {/if}
-      <MetaArea
-        {screen}
-        {meta}
-        heroes={catalog.heroes}
-        patch={selection.current.patch}
-        onrefresh={refresh}
-        onshowlatest={() => latestPatch && selection.update({ patch: latestPatch })}
-      />
     </main>
   </div>
 {:else if error}

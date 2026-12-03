@@ -3,6 +3,7 @@
   import { formatAge, formatDate } from '$lib/domain/dates';
   import { INPUTS, RANK_TIERS, REGIONS, type Selection } from '$lib/domain/selection';
   import { i18n } from '$lib/stores/i18n.svelte';
+  import InfoIcon from './InfoIcon.svelte';
   import RefreshIcon from './RefreshIcon.svelte';
   import Select from './Select.svelte';
 
@@ -17,10 +18,20 @@
     now: Date;
     onchange: (change: Partial<Selection>) => void;
     onrefresh: () => void;
+    onabout: () => void;
   }
 
-  let { appName, patches, selection, fetchedAt, refreshing, now, onchange, onrefresh }: Props =
-    $props();
+  let {
+    appName,
+    patches,
+    selection,
+    fetchedAt,
+    refreshing,
+    now,
+    onchange,
+    onrefresh,
+    onabout,
+  }: Props = $props();
 
   const t = $derived(i18n.t);
   const patchOptions = $derived(
@@ -82,6 +93,15 @@
     <RefreshIcon />
     <span>{refreshing ? t('status.refreshing') : updated}</span>
   </button>
+  <button
+    type="button"
+    class="about"
+    title={t('about.title')}
+    aria-label={t('about.title')}
+    onclick={onabout}
+  >
+    <InfoIcon />
+  </button>
 </header>
 
 <style>
@@ -100,7 +120,8 @@
     font-weight: 700;
   }
 
-  .refresh {
+  .refresh,
+  .about {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
@@ -116,7 +137,13 @@
     cursor: pointer;
   }
 
-  .refresh:hover:not(:disabled) {
+  .about {
+    margin-left: 0;
+    padding: 0 var(--space-2);
+  }
+
+  .refresh:hover:not(:disabled),
+  .about:hover {
     background: var(--color-surface-raised);
     color: var(--color-text);
   }

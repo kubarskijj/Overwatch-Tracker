@@ -38,6 +38,7 @@ export const en = {
 
   'action.refresh': 'Refresh',
   'action.showLatestPatch': 'Show latest patch',
+  'action.back': 'Back to meta',
 
   'maps.title': 'Maps',
   'maps.search': 'Search maps',
@@ -67,6 +68,8 @@ export const en = {
 
   'about.title': 'About',
   'about.version': 'Version {version}',
+  'about.sourceLabel': 'Data source',
+  'about.never': 'never',
   'about.source': 'Data: official Overwatch hero statistics.',
   'about.lastRefresh': 'Last refresh: {time}',
   'about.disclaimer':
