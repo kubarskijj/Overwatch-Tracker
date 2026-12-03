@@ -2,6 +2,7 @@
   import type { GameMap } from '$lib/api';
   import { groupMaps } from '$lib/domain/maps';
   import { i18n } from '$lib/stores/i18n.svelte';
+  import MapModeHeading from './MapModeHeading.svelte';
 
   interface Props {
     maps: readonly GameMap[];
@@ -58,7 +59,7 @@
   <div class="groups" bind:this={list}>
     {#each groups as group (group.mode)}
       <section aria-labelledby="mode-{group.mode}">
-        <h2 id="mode-{group.mode}" class="mode">{t(`mode.${group.mode}`)}</h2>
+        <MapModeHeading id="mode-{group.mode}" mode={group.mode} count={group.maps.length} />
         <ul>
           {#each group.maps as map (map.id)}
             <li>
@@ -106,13 +107,8 @@
     overflow-y: auto;
   }
 
-  .mode {
-    margin: var(--space-3) 0 var(--space-1);
-    color: var(--color-text-muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    line-height: var(--leading-xs);
-    text-transform: uppercase;
+  section + section {
+    margin-top: var(--space-4);
   }
 
   ul {
@@ -122,9 +118,10 @@
   }
 
   .map {
+    position: relative;
     width: 100%;
     min-height: var(--space-8);
-    padding: 0 var(--space-3);
+    padding: 0 var(--space-3) 0 calc(var(--space-6) + var(--space-2));
     border: none;
     border-radius: var(--radius-md);
     background: transparent;
@@ -139,10 +136,20 @@
     background: var(--color-surface-raised);
   }
 
+  /* Accent bar on the current map, so it does not rely on color of the text alone. */
   .map[aria-current='true'] {
     background: var(--color-surface-raised);
     color: var(--color-accent);
     font-weight: 600;
+  }
+
+  .map[aria-current='true']::before {
+    content: '';
+    position: absolute;
+    inset: var(--space-2) auto var(--space-2) 0;
+    width: calc(var(--border-width) * 3);
+    border-radius: var(--radius-sm);
+    background: var(--color-accent);
   }
 
   .empty {
