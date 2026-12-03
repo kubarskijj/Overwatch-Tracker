@@ -13,7 +13,7 @@
    blocking modals. Animations are short and optional.
 4. **Dark by default.** Players open it next to the game, often at night. A light theme may come later;
    tokens make it a CSS-only change.
-5. **Accessible.** Text contrast ≥ 4.5:1, full keyboard navigation, color is never the only signal.
+5. **Accessible.** Text contrast ≥ 4.5:1, borders of controls ≥ 3:1, full keyboard navigation, color is never the only signal.
 6. **Our own identity.** We are a fan tool, not affiliated with Blizzard. Do not copy official
    Overwatch logos, fonts or UI chrome. Hero portraits and map images are used only as content
    identifiers, per Blizzard's fan content policy, with the disclaimer in the About screen.
@@ -30,7 +30,7 @@ Components use tokens only — **no raw hex values or px literals in components*
 | `--color-bg` | `#0F1218` | App background |
 | `--color-surface` | `#171B23` | Panels, sidebar |
 | `--color-surface-raised` | `#1F2430` | Cards, rows on hover, inputs |
-| `--color-border` | `#2A3040` | Dividers, outlines |
+| `--color-border` | `#5F6980` | Dividers, outlines (≥ 3:1 on `--color-surface`, WCAG 1.4.11) |
 | `--color-text` | `#E6E9EF` | Primary text |
 | `--color-text-muted` | `#9AA3B2` | Labels, secondary numbers |
 | `--color-accent` | `#4FB3FF` | Selection, focus ring, links |
