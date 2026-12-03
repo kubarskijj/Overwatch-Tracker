@@ -53,13 +53,14 @@ export const uk: Messages = {
   'status.refreshing': 'Оновлення…',
   'status.updatedAt': 'Оновлено {time}',
   'status.stale': 'Статистиці понад 6 годин.',
+  'status.showingCached': 'Показано збережену статистику.',
   'status.empty': 'Немає статистики для цієї мапи в патчі {patch}.',
 
   'error.invalid-input': 'Некоректний запит.',
-  'error.network': 'Немає з’єднання. Показано збережену статистику.',
+  'error.network': 'Немає з’єднання.',
   'error.rate-limited': 'Забагато запитів. Спробуйте за хвилину.',
-  'error.source-unavailable': 'Джерело статистики недоступне. Показано збережену статистику.',
-  'error.source-format': 'Джерело статистики змінило формат. Показано збережену статистику.',
+  'error.source-unavailable': 'Джерело статистики недоступне.',
+  'error.source-format': 'Джерело статистики змінило формат.',
   'error.storage': 'Не вдалося прочитати або зберегти локальні дані.',
   'error.internal': 'Щось пішло не так.',
 
