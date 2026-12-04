@@ -108,7 +108,8 @@ pub struct SnapshotKey {
 }
 
 /// Rates of one hero, as a source reports them and as a snapshot stores them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HeroRates {
     pub hero_id: String,
     /// Percent, `0–100`.
@@ -132,6 +133,16 @@ pub struct HeroMapStat {
     pub win_rate: f64,
     /// When the snapshot was fetched, ISO 8601 UTC (`"2026-12-02T21:05:15Z"`).
     pub fetched_at: String,
+}
+
+impl From<HeroMapStat> for HeroRates {
+    fn from(stat: HeroMapStat) -> Self {
+        Self {
+            hero_id: stat.hero_id,
+            pick_rate: stat.pick_rate,
+            win_rate: stat.win_rate,
+        }
+    }
 }
 
 #[cfg(test)]

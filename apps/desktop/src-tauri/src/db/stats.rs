@@ -1,6 +1,6 @@
 //! Stats snapshots: every row of one (patch, map, filters) is written and read together.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Transaction, params};
 
 use super::text::to_text;
 use crate::domain::{HeroMapStat, HeroRates, SnapshotKey, StatsFilters};
@@ -23,8 +23,21 @@ pub fn replace_snapshot(
     rates: &[HeroRates],
     fetched_at: &str,
 ) -> Result<usize, AppError> {
-    let (rank_tier, input, region) = filter_texts(&key.filters)?;
     let transaction = connection.transaction()?;
+    let saved = write_snapshot(&transaction, key, rates, fetched_at)?;
+    transaction.commit()?;
+    Ok(saved)
+}
+
+/// [`replace_snapshot`] inside the caller's transaction, for writing several snapshots in
+/// one commit. Not atomic on its own.
+pub fn write_snapshot(
+    transaction: &Transaction,
+    key: &SnapshotKey,
+    rates: &[HeroRates],
+    fetched_at: &str,
+) -> Result<usize, AppError> {
+    let (rank_tier, input, region) = filter_texts(&key.filters)?;
     transaction.execute(
         "DELETE FROM hero_map_stats
          WHERE patch = ?1 AND map_id = ?2 AND rank_tier = ?3 AND input = ?4 AND region = ?5",
@@ -50,8 +63,25 @@ pub fn replace_snapshot(
             ])?;
         }
     }
-    transaction.commit()?;
     Ok(rates.len())
+}
+
+/// When the snapshot for `key` was fetched; `None` when it was never fetched.
+pub fn snapshot_fetched_at(
+    connection: &Connection,
+    key: &SnapshotKey,
+) -> Result<Option<String>, AppError> {
+    let (rank_tier, input, region) = filter_texts(&key.filters)?;
+    let fetched_at = connection
+        .prepare_cached(
+            "SELECT MAX(fetched_at) FROM hero_map_stats
+             WHERE patch = ?1 AND map_id = ?2 AND rank_tier = ?3 AND input = ?4 AND region = ?5",
+        )?
+        .query_row(
+            params![key.patch, key.map_id, rank_tier, input, region],
+            |row| row.get(0),
+        )?;
+    Ok(fetched_at)
 }
 
 /// The snapshot for `key`, sorted by hero id; empty when it was never fetched.
@@ -138,6 +168,20 @@ mod tests {
                 .iter()
                 .all(|stat| stat.fetched_at == FETCHED && stat.filters == kings_row.filters)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn tells_when_a_snapshot_was_fetched() -> Result<(), AppError> {
+        let db = Database::open_in_memory()?;
+        let kings_row = key("2026.11.05", "kings-row", RankTier::All);
+        let (before, after) = db.with(|connection| {
+            let before = snapshot_fetched_at(connection, &kings_row)?;
+            replace_snapshot(connection, &kings_row, &[rates("ana", 29.1, 47.9)], FETCHED)?;
+            Ok((before, snapshot_fetched_at(connection, &kings_row)?))
+        })?;
+        assert_eq!(before, None);
+        assert_eq!(after.as_deref(), Some(FETCHED));
         Ok(())
     }
 
