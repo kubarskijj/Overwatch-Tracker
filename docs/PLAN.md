@@ -20,7 +20,7 @@ The split still follows layers, so merge conflicts stay rare.
 Shared: the **API contract** (Tauri commands + DTOs). It is changed only via a PR that both approve.
 
 Tracking: every task below is a GitHub issue (linked in the `#` column) with a milestone M0–M4,
-on the board [OW Meta — Beta](https://github.com/users/volodaboyar1-star/projects/2). Owner column: **V**, **D**, or ✅ = already done.
+on the board [OW Meta — Beta](https://github.com/users/kubarskijj/projects/1). Owner column: **V**, **D**, or ✅ = already done.
 
 ## How we parallelize
 

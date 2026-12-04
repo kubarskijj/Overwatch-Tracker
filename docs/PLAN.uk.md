@@ -20,7 +20,7 @@ Blizzard, з локальним кешем і в межах лімітів пр�
 Спільне: **API-контракт** (Tauri-команди + DTO). Змінюється лише через PR, який схвалюють обидва.
 
 Облік: кожна задача нижче є issue на GitHub (посилання в колонці `#`) з milestone M0–M4,
-на дошці [OW Meta — Beta](https://github.com/users/volodaboyar1-star/projects/2). Колонка виконавця: **V**, **D** або ✅ = вже зроблено.
+на дошці [OW Meta — Beta](https://github.com/users/kubarskijj/projects/1). Колонка виконавця: **V**, **D** або ✅ = вже зроблено.
 
 ## Як працюємо паралельно
 
