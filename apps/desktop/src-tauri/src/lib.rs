@@ -2,6 +2,7 @@
 
 mod commands;
 pub mod domain;
+pub mod sources;
 
 /// Builds and runs the Tauri application until the last window is closed.
 pub fn run() -> tauri::Result<()> {
