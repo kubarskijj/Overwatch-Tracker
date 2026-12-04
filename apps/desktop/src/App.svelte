@@ -11,6 +11,7 @@
     type MapMeta,
   } from '$lib/api';
   import AboutScreen from '$lib/components/AboutScreen.svelte';
+  import KeyboardShortcuts from '$lib/components/KeyboardShortcuts.svelte';
   import MapSidebar from '$lib/components/MapSidebar.svelte';
   import MetaArea from '$lib/components/MetaArea.svelte';
   import StatusBanner from '$lib/components/StatusBanner.svelte';
@@ -27,6 +28,7 @@
   let now = $state(new Date());
   /** The main area shows the meta, or the About screen instead of it. */
   let view = $state<'meta' | 'about'>('meta');
+  let sidebar: MapSidebar | undefined = $state();
   /** Only the latest getMapMeta call may write `meta`: an older answer is for another map. */
   let latestLoad = 0;
 
@@ -83,6 +85,8 @@
   });
 </script>
 
+<KeyboardShortcuts onfocussearch={() => sidebar?.focusSearch()} onrefresh={refresh} />
+
 {#if appInfo && catalog && selection.current}
   <div class="app">
     <TopBar
@@ -97,6 +101,7 @@
       onabout={() => (view = 'about')}
     />
     <MapSidebar
+      bind:this={sidebar}
       maps={catalog.maps}
       selectedMapId={selection.current.mapId}
       onselect={(mapId) => {

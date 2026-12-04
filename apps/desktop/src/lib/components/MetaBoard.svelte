@@ -1,8 +1,9 @@
 <script lang="ts">
   import { MediaQuery } from 'svelte/reactivity';
-  import type { Hero, HeroMeta, Role } from '$lib/api';
+  import type { Hero, HeroMeta } from '$lib/api';
   import { buildRoleRows, ROLES } from '$lib/domain/meta';
   import { i18n } from '$lib/stores/i18n.svelte';
+  import { roleTab } from '$lib/stores/role-tab.svelte';
   import RoleColumn from './RoleColumn.svelte';
 
   interface Props {
@@ -17,7 +18,7 @@
   // A media query cannot read CSS custom properties, so the breakpoint lives here.
   const narrow = new MediaQuery('max-width: 1099px');
 
-  let activeRole = $state<Role>('tank');
+  const activeRole = $derived(roleTab.current);
 
   const columns = $derived(
     ROLES.map((role) => ({ role, rows: buildRoleRows(entries, heroes, role) })),
@@ -29,7 +30,7 @@
     event.preventDefault();
     const next = ROLES[(ROLES.indexOf(activeRole) + step + ROLES.length) % ROLES.length];
     if (!next) return;
-    activeRole = next;
+    roleTab.current = next;
     event.currentTarget.querySelector<HTMLElement>(`#role-tab-${next}`)?.focus();
   }
 
@@ -55,7 +56,8 @@
         aria-selected={role === activeRole}
         aria-controls="role-panel-{role}"
         tabindex={role === activeRole ? 0 : -1}
-        onclick={() => (activeRole = role)}
+        aria-keyshortcuts={String(ROLES.indexOf(role) + 1)}
+        onclick={() => (roleTab.current = role)}
       >
         {i18n.t(`role.${role}`)}
       </button>
