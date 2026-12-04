@@ -123,10 +123,9 @@ impl<S: StatsSource + Sync> Refresher<S> {
         let patch = target.key.patch.clone();
         let saved_at = fetched_at.clone();
         let entries_saved = self
-            .blocking(move |db| {
-                db.with(|connection| {
-                    db::replace_snapshot(connection, &target.key, &rates, &saved_at)
-                })
+            .db
+            .with_blocking(move |connection| {
+                db::replace_snapshot(connection, &target.key, &rates, &saved_at)
             })
             .await?;
         Ok(RefreshResult {
@@ -144,8 +143,8 @@ impl<S: StatsSource + Sync> Refresher<S> {
     ) -> Result<Target, AppError> {
         let map_id = request.map_id.clone();
         let filters = request.filters;
-        self.blocking(move |db| {
-            db.with(|connection| {
+        self.db
+            .with_blocking(move |connection| {
                 if !db::all_maps(connection)?.iter().any(|map| map.id == map_id) {
                     return Err(AppError::InvalidInput(format!("unknown map {map_id:?}")));
                 }
@@ -166,19 +165,7 @@ impl<S: StatsSource + Sync> Refresher<S> {
                     known_heroes,
                 })
             })
-        })
-        .await
-    }
-
-    /// Runs DB work on the blocking pool, off the async runtime (CLAUDE.md).
-    async fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Database) -> Result<T, AppError> + Send + 'static,
-    ) -> Result<T, AppError> {
-        let db = Arc::clone(&self.db);
-        tokio::task::spawn_blocking(move || work(&db))
             .await
-            .map_err(|error| AppError::Internal(format!("DB task failed: {error}")))?
     }
 }
 

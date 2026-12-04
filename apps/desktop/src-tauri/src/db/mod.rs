@@ -7,7 +7,7 @@ mod stats;
 mod text;
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 
@@ -61,6 +61,18 @@ impl Database {
             .lock()
             .map_err(|_| AppError::Internal("a previous DB call panicked".to_owned()))?;
         work(&mut connection)
+    }
+
+    /// Runs `work` with the connection on the blocking pool, off the async runtime
+    /// (CLAUDE.md: no blocking IO on the runtime). For async services and commands.
+    pub async fn with_blocking<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&mut Connection) -> Result<T, AppError> + Send + 'static,
+    ) -> Result<T, AppError> {
+        let db = Arc::clone(self);
+        tokio::task::spawn_blocking(move || db.with(work))
+            .await
+            .map_err(|error| AppError::Internal(format!("DB task failed: {error}")))?
     }
 }
 
