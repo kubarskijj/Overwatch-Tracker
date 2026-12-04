@@ -3,7 +3,8 @@
 
 use serde::Deserialize;
 
-use super::{HeroRates, SourceError, StatsRequest, StatsSource};
+use super::{SourceError, StatsRequest, StatsSource, status_error};
+use crate::domain::HeroRates;
 use crate::domain::{Input, RankTier, Region};
 
 /// The public instance. Self-hosting is the fallback if it becomes unreliable (ADR 0001).
@@ -41,9 +42,8 @@ impl StatsSource for OverFastSource {
             .query(&stats_query(request))
             .send()
             .await?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(SourceError::Status(status.as_u16()));
+        if !response.status().is_success() {
+            return Err(status_error(&response));
         }
         parse_hero_rates(&response.text().await?)
     }
@@ -102,22 +102,34 @@ struct StatsEntry {
     winrate: f64,
 }
 
-/// Parses a `/heroes/stats` body. Rates outside `0–100` mean the format changed.
+/// Parses a `/heroes/stats` body. A hero with a rate outside `0–100` is skipped with a
+/// warning, like unknown heroes in `refresh_stats`: one bad row should not hide the rest.
+/// Only when every row is bad has the format changed.
 fn parse_hero_rates(body: &str) -> Result<Vec<HeroRates>, SourceError> {
     let entries: Vec<StatsEntry> =
         serde_json::from_str(body).map_err(|error| SourceError::Format(error.to_string()))?;
-    entries.into_iter().map(to_hero_rates).collect()
-}
-
-fn to_hero_rates(entry: StatsEntry) -> Result<HeroRates, SourceError> {
-    let in_range = |rate: f64| (0.0..=MAX_RATE).contains(&rate);
-    if !in_range(entry.pickrate) || !in_range(entry.winrate) {
+    let total = entries.len();
+    let rates: Vec<HeroRates> = entries.into_iter().filter_map(to_hero_rates).collect();
+    if total > 0 && rates.is_empty() {
         return Err(SourceError::Format(format!(
-            "rate out of range for {}: pick {}, win {}",
-            entry.hero, entry.pickrate, entry.winrate
+            "all {total} rows have rates out of range"
         )));
     }
-    Ok(HeroRates {
+    Ok(rates)
+}
+
+fn to_hero_rates(entry: StatsEntry) -> Option<HeroRates> {
+    let in_range = |rate: f64| (0.0..=MAX_RATE).contains(&rate);
+    if !in_range(entry.pickrate) || !in_range(entry.winrate) {
+        log::warn!(
+            "skipping {}: rate out of range (pick {}, win {})",
+            entry.hero,
+            entry.pickrate,
+            entry.winrate
+        );
+        return None;
+    }
+    Some(HeroRates {
         hero_id: entry.hero,
         pick_rate: entry.pickrate,
         win_rate: entry.winrate,
@@ -206,6 +218,18 @@ mod tests {
     #[test]
     fn accepts_an_empty_answer() -> Result<(), SourceError> {
         assert!(parse_hero_rates("[]")?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn skips_a_row_with_rates_out_of_range() -> Result<(), SourceError> {
+        let body = r#"[
+            {"hero": "ana", "pickrate": 29.1, "winrate": 47.9},
+            {"hero": "mercy", "pickrate": 0.3, "winrate": 4730}
+        ]"#;
+        let rates = parse_hero_rates(body)?;
+        assert_eq!(rates.len(), 1);
+        assert!(rates_of(&rates, "mercy").is_none());
         Ok(())
     }
 

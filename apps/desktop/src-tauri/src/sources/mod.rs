@@ -1,12 +1,18 @@
 //! External stats sources behind one trait, so the source can be swapped (ADR 0001).
 
+mod http;
 mod overfast;
+mod throttled;
 
 use std::future::Future;
+use std::time::Duration;
 
-use crate::domain::StatsFilters;
+use crate::domain::{HeroRates, StatsFilters};
 
+use http::status_error;
+pub use http::{USER_AGENT, build_client};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
+pub use throttled::{RetryPolicy, ThrottledSource};
 
 /// One query to a source: a map and the stats filters. The source always answers for the
 /// current patch; the snapshot service tags the result with it.
@@ -16,25 +22,22 @@ pub struct StatsRequest {
     pub filters: StatsFilters,
 }
 
-/// Rates of one hero as the source reports them, before they become a snapshot.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HeroRates {
-    pub hero_id: String,
-    /// Percent, `0–100`.
-    pub pick_rate: f64,
-    /// Percent, `0–100`.
-    pub win_rate: f64,
-}
-
-/// Why a source could not deliver. Mapped to user-facing error kinds in task 2.2.
+/// Why a source could not deliver. `AppError` maps it to the kinds the UI shows.
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
     /// No answer: offline, DNS, timeout, TLS.
     #[error("request to the stats source failed: {0}")]
     Network(#[from] reqwest::Error),
-    /// An answer with a non-success status, e.g. 429 (rate limited) or 503 (throttled upstream).
+    /// HTTP 429: the source asks us to slow down, for `retry_after` if it says so.
+    #[error("stats source is rate limiting us (retry after {retry_after:?})")]
+    RateLimited { retry_after: Option<Duration> },
+    /// Any other non-success status, e.g. 503 (throttled upstream) or 404 (API changed).
     #[error("stats source answered HTTP {0}")]
     Status(u16),
+    /// The HTTP client could not be built (the TLS backend failed to start): a local problem,
+    /// not a connection one.
+    #[error("cannot start the HTTP client: {0}")]
+    Client(reqwest::Error),
     /// An answer we cannot read: the source changed its format.
     #[error("unexpected stats source response: {0}")]
     Format(String),

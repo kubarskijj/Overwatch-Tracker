@@ -13,7 +13,8 @@ pub enum Role {
 }
 
 /// Role-queue map modes. Other modes (deathmatch, workshop, …) are not in the catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Declaration order is the catalog order of map groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MapMode {
     Control,
@@ -96,6 +97,24 @@ pub struct StatsFilters {
     pub rank_tier: RankTier,
     pub input: Input,
     pub region: Region,
+}
+
+/// Identifies one snapshot: all hero stats fetched together for a patch, map and filters.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SnapshotKey {
+    pub patch: String,
+    pub map_id: String,
+    pub filters: StatsFilters,
+}
+
+/// Rates of one hero, as a source reports them and as a snapshot stores them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeroRates {
+    pub hero_id: String,
+    /// Percent, `0–100`.
+    pub pick_rate: f64,
+    /// Percent, `0–100`.
+    pub win_rate: f64,
 }
 
 /// One hero's stats on one map, from one snapshot.
