@@ -1,0 +1,22 @@
+[
+  {
+    "version": "2026.11.05",
+    "releasedAt": "2026-11-05",
+    "notes": "Hotfix: Wrecking Ball grappling speed increase"
+  },
+  {
+    "version": "2026.11.03",
+    "releasedAt": "2026-11-03",
+    "notes": "Hero balance changes, Taking Reign event"
+  },
+  {
+    "version": "2026.10.13",
+    "releasedAt": "2026-10-13",
+    "notes": "Hotfix with hero balance changes"
+  },
+  {
+    "version": "2026.10.06",
+    "releasedAt": "2026-10-06",
+    "notes": "Season 5 start, hero balance changes"
+  }
+]
