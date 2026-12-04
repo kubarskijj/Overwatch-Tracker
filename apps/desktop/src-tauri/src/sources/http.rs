@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, RETRY_AFTER};
+
 use super::SourceError;
 
 /// Names the app without anything about the user (CLAUDE.md → Data: respect the source).
@@ -17,17 +20,59 @@ pub fn build_client() -> Result<reqwest::Client, SourceError> {
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .build()
-        .map_err(SourceError::Network)
+        .map_err(SourceError::Client)
+}
+
+/// The error for a non-success answer. 429 carries `Retry-After`, so retries can honour it.
+pub(super) fn status_error(response: &reqwest::Response) -> SourceError {
+    if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        return SourceError::RateLimited {
+            retry_after: retry_after(response.headers()),
+        };
+    }
+    SourceError::Status(response.status().as_u16())
+}
+
+/// `Retry-After` in seconds. The HTTP-date form is ignored: the backoff covers it.
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let seconds = headers
+        .get(RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(Duration::from_secs(seconds))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reqwest::header::HeaderValue;
 
     #[test]
     fn user_agent_is_generic() {
         assert!(USER_AGENT.starts_with("ow-meta/"));
         assert!(!USER_AGENT.contains('@'));
+    }
+
+    fn headers(retry_after: &'static str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(RETRY_AFTER, HeaderValue::from_static(retry_after));
+        headers
+    }
+
+    #[test]
+    fn reads_retry_after_in_seconds() {
+        assert_eq!(retry_after(&headers("7")), Some(Duration::from_secs(7)));
+        assert_eq!(retry_after(&headers(" 0 ")), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn ignores_a_missing_or_date_retry_after() {
+        assert_eq!(retry_after(&HeaderMap::new()), None);
+        assert_eq!(retry_after(&headers("Wed, 21 Oct 2026 07:28:00 GMT")), None);
+        assert_eq!(retry_after(&headers("-1")), None);
     }
 
     #[test]

@@ -31,7 +31,10 @@ impl Database {
         std::fs::create_dir_all(data_dir)
             .map_err(|error| AppError::Storage(format!("cannot create {data_dir:?}: {error}")))?;
         let connection = Connection::open(data_dir.join(DB_FILE_NAME))?;
-        // WAL: reads (get_map_meta) do not wait for a snapshot write (refresh_stats).
+        // WAL: a commit appends to the log instead of rewriting pages, which is faster and
+        // safer on a crash. It does not make reads concurrent with writes here: there is one
+        // connection behind a `Mutex`, so DB calls run one at a time. A second, read-only
+        // connection would allow that if a long write ever blocks the UI.
         connection.pragma_update(None, "journal_mode", "WAL")?;
         Self::with_migrations(connection)
     }

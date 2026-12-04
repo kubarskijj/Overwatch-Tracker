@@ -9,7 +9,6 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::{SourceError, StatsRequest, StatsSource};
 use crate::domain::HeroRates;
 
-const TOO_MANY_REQUESTS: u16 = 429;
 const FIRST_SERVER_ERROR: u16 = 500;
 
 /// How hard to try and how gently.
@@ -21,16 +20,20 @@ pub struct RetryPolicy {
     pub first_backoff: Duration,
     /// Smallest gap between the end of one request and the start of the next.
     pub min_interval: Duration,
+    /// Longest `Retry-After` we wait for. A longer one ends the call at once with the
+    /// rate-limit error: the user is watching a spinner, and the cache is still shown.
+    pub max_retry_after: Duration,
 }
 
 impl Default for RetryPolicy {
-    /// 3 tries, waiting 1 s then 2 s; at most one request per second. Far below OverFast's
-    /// 30 req/s, because we fetch lazily and only on demand.
+    /// 3 tries, waiting 1 s then 2 s (or longer if `Retry-After` asks, up to 10 s); at most
+    /// one request per second. Far below OverFast's 30 req/s: we fetch lazily, on demand.
     fn default() -> Self {
         Self {
             max_attempts: 3,
             first_backoff: Duration::from_secs(1),
             min_interval: Duration::from_secs(1),
+            max_retry_after: Duration::from_secs(10),
         }
     }
 }
@@ -55,10 +58,19 @@ impl<S> ThrottledSource<S> {
     }
 }
 
-/// Busy or throttled (429, 5xx) is worth another try; offline or a changed format is not.
-fn is_retryable(error: &SourceError) -> bool {
-    matches!(error, SourceError::Status(status)
-        if *status == TOO_MANY_REQUESTS || *status >= FIRST_SERVER_ERROR)
+/// How long to wait before retrying after `error`, or `None` if it is not worth another try.
+/// Busy or throttled (429, 5xx) is; offline, a changed format, or a `Retry-After` longer than
+/// the policy allows is not.
+fn retry_delay(policy: &RetryPolicy, error: &SourceError, retry: u32) -> Option<Duration> {
+    let backoff = backoff(policy, retry);
+    match error {
+        SourceError::RateLimited { retry_after: None } => Some(backoff),
+        SourceError::RateLimited {
+            retry_after: Some(wait),
+        } => (*wait <= policy.max_retry_after).then(|| backoff.max(*wait)),
+        SourceError::Status(status) if *status >= FIRST_SERVER_ERROR => Some(backoff),
+        _ => None,
+    }
 }
 
 fn backoff(policy: &RetryPolicy, retry: u32) -> Duration {
@@ -80,13 +92,17 @@ impl<S: StatsSource + Sync> StatsSource for ThrottledSource<S> {
             }
             let result = self.inner.fetch_hero_rates(request).await;
             *last_request = Some(Instant::now());
-            match result {
-                Err(error) if is_retryable(&error) && retry + 1 < self.policy.max_attempts => {
-                    sleep(backoff(&self.policy, retry)).await;
-                    retry += 1;
+            let delay = match &result {
+                Err(error) if retry + 1 < self.policy.max_attempts => {
+                    retry_delay(&self.policy, error, retry)
                 }
-                other => return other,
-            }
+                _ => None,
+            };
+            let Some(delay) = delay else {
+                return result;
+            };
+            sleep(delay).await;
+            retry += 1;
         }
     }
 }
@@ -98,9 +114,11 @@ mod tests {
     use super::*;
     use crate::domain::{Input, RankTier, Region, StatsFilters};
 
-    /// Answers with the scripted statuses in order (0 = success), then succeeds.
+    /// Answers with the scripted statuses in order (0 = success), then succeeds. 429 comes
+    /// with `retry_after`.
     struct ScriptedSource {
         statuses: std::sync::Mutex<Vec<u16>>,
+        retry_after: Option<Duration>,
         calls: AtomicUsize,
     }
 
@@ -110,6 +128,7 @@ mod tests {
             statuses.reverse();
             Self {
                 statuses: std::sync::Mutex::new(statuses),
+                retry_after: None,
                 calls: AtomicUsize::new(0),
             }
         }
@@ -125,6 +144,9 @@ mod tests {
             let status = self.statuses.lock().map_or(0, |mut s| s.pop().unwrap_or(0));
             match status {
                 0 => Ok(Vec::new()),
+                429 => Err(SourceError::RateLimited {
+                    retry_after: self.retry_after,
+                }),
                 status => Err(SourceError::Status(status)),
             }
         }
@@ -153,6 +175,33 @@ mod tests {
         assert_eq!(source.inner.calls(), 3);
         // Backoff 1 s + 2 s; the 1 s minimum interval is covered by the backoff.
         assert_eq!(started.elapsed(), Duration::from_secs(3));
+    }
+
+    fn rate_limited(retry_after: u64) -> ThrottledSource<ScriptedSource> {
+        let source = ScriptedSource {
+            retry_after: Some(Duration::from_secs(retry_after)),
+            ..ScriptedSource::new(&[429])
+        };
+        ThrottledSource::new(source, RetryPolicy::default())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_as_long_as_retry_after_asks() {
+        let source = rate_limited(5);
+        let started = Instant::now();
+        assert!(source.fetch_hero_rates(&request()).await.is_ok());
+        assert_eq!(source.inner.calls(), 2);
+        assert_eq!(started.elapsed(), Duration::from_secs(5));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gives_up_when_retry_after_is_too_long() {
+        let source = rate_limited(60);
+        let started = Instant::now();
+        let result = source.fetch_hero_rates(&request()).await;
+        assert!(matches!(result, Err(SourceError::RateLimited { .. })));
+        assert_eq!(source.inner.calls(), 1);
+        assert_eq!(started.elapsed(), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]

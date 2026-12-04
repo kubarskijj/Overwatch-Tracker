@@ -57,13 +57,12 @@ impl From<rusqlite::Error> for AppError {
     }
 }
 
-const TOO_MANY_REQUESTS: u16 = 429;
-
 impl From<SourceError> for AppError {
     fn from(error: SourceError) -> Self {
         match error {
             SourceError::Network(cause) => Self::Network(cause.to_string()),
-            SourceError::Status(TOO_MANY_REQUESTS) => Self::RateLimited,
+            SourceError::Client(cause) => Self::Internal(cause.to_string()),
+            SourceError::RateLimited { .. } => Self::RateLimited,
             SourceError::Status(status) if status >= 500 => Self::SourceUnavailable(status),
             // A 4xx other than 429 means our request no longer fits the source's API.
             SourceError::Status(status) => {
@@ -84,7 +83,10 @@ mod tests {
 
     #[test]
     fn maps_source_statuses_to_kinds() {
-        assert_eq!(kind_of(SourceError::Status(429)), ErrorKind::RateLimited);
+        assert_eq!(
+            kind_of(SourceError::RateLimited { retry_after: None }),
+            ErrorKind::RateLimited
+        );
         assert_eq!(
             kind_of(SourceError::Status(503)),
             ErrorKind::SourceUnavailable

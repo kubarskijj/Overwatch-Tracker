@@ -5,9 +5,11 @@ mod overfast;
 mod throttled;
 
 use std::future::Future;
+use std::time::Duration;
 
 use crate::domain::{HeroRates, StatsFilters};
 
+use http::status_error;
 pub use http::{USER_AGENT, build_client};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
 pub use throttled::{RetryPolicy, ThrottledSource};
@@ -26,9 +28,16 @@ pub enum SourceError {
     /// No answer: offline, DNS, timeout, TLS.
     #[error("request to the stats source failed: {0}")]
     Network(#[from] reqwest::Error),
-    /// An answer with a non-success status, e.g. 429 (rate limited) or 503 (throttled upstream).
+    /// HTTP 429: the source asks us to slow down, for `retry_after` if it says so.
+    #[error("stats source is rate limiting us (retry after {retry_after:?})")]
+    RateLimited { retry_after: Option<Duration> },
+    /// Any other non-success status, e.g. 503 (throttled upstream) or 404 (API changed).
     #[error("stats source answered HTTP {0}")]
     Status(u16),
+    /// The HTTP client could not be built (the TLS backend failed to start): a local problem,
+    /// not a connection one.
+    #[error("cannot start the HTTP client: {0}")]
+    Client(reqwest::Error),
     /// An answer we cannot read: the source changed its format.
     #[error("unexpected stats source response: {0}")]
     Format(String),
