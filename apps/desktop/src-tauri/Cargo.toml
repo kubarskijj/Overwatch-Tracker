@@ -19,6 +19,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "q
 thiserror = "2"
 serde_json = "1"
 tokio = { version = "1", default-features = false, features = ["sync", "time"] }
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 
 # Small and fast release binary (see performance budgets in CLAUDE.md).
 [profile.release]

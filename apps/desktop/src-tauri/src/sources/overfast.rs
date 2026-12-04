@@ -3,7 +3,8 @@
 
 use serde::Deserialize;
 
-use super::{HeroRates, SourceError, StatsRequest, StatsSource};
+use super::{SourceError, StatsRequest, StatsSource};
+use crate::domain::HeroRates;
 use crate::domain::{Input, RankTier, Region};
 
 /// The public instance. Self-hosting is the fallback if it becomes unreliable (ADR 0001).

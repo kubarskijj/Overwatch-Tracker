@@ -51,6 +51,12 @@ impl AppError {
     }
 }
 
+impl From<rusqlite::Error> for AppError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.to_string())
+    }
+}
+
 const TOO_MANY_REQUESTS: u16 = 429;
 
 impl From<SourceError> for AppError {

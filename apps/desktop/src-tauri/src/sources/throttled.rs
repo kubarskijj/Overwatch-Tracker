@@ -6,7 +6,8 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep, sleep_until};
 
-use super::{HeroRates, SourceError, StatsRequest, StatsSource};
+use super::{SourceError, StatsRequest, StatsSource};
+use crate::domain::HeroRates;
 
 const TOO_MANY_REQUESTS: u16 = 429;
 const FIRST_SERVER_ERROR: u16 = 500;

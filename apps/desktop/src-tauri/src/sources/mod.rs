@@ -6,7 +6,7 @@ mod throttled;
 
 use std::future::Future;
 
-use crate::domain::StatsFilters;
+use crate::domain::{HeroRates, StatsFilters};
 
 pub use http::{USER_AGENT, build_client};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
@@ -18,16 +18,6 @@ pub use throttled::{RetryPolicy, ThrottledSource};
 pub struct StatsRequest {
     pub map_id: String,
     pub filters: StatsFilters,
-}
-
-/// Rates of one hero as the source reports them, before they become a snapshot.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HeroRates {
-    pub hero_id: String,
-    /// Percent, `0–100`.
-    pub pick_rate: f64,
-    /// Percent, `0–100`.
-    pub win_rate: f64,
 }
 
 /// Why a source could not deliver. `AppError` maps it to the kinds the UI shows.
