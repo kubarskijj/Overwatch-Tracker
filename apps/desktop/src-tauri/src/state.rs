@@ -15,12 +15,16 @@ pub type LiveSource = ThrottledSource<OverFastSource>;
 /// `refresh_stats` state.
 pub type StatsRefresher = Refresher<LiveSource>;
 
+/// One HTTP client (one connection pool, one User-Agent) for every download.
+pub fn http_client() -> Result<reqwest::Client, AppError> {
+    Ok(build_client()?)
+}
+
 /// Builds the refresher on the shared DB.
-pub fn stats_refresher(db: Arc<Database>) -> Result<StatsRefresher, AppError> {
-    let client = build_client()?;
+pub fn stats_refresher(db: Arc<Database>, client: reqwest::Client) -> StatsRefresher {
     let source = ThrottledSource::new(
         OverFastSource::new(client, OVERFAST_BASE_URL),
         RetryPolicy::default(),
     );
-    Ok(Refresher::new(db, source))
+    Refresher::new(db, source)
 }

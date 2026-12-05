@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::domain::{HeroRates, StatsFilters};
 
 use http::status_error;
-pub use http::{USER_AGENT, build_client};
+pub use http::{USER_AGENT, build_client, fetch_bytes};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
 pub use throttled::{RetryPolicy, ThrottledSource};
 
