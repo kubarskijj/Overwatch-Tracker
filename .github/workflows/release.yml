@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  # A tag v0.y.z on main builds the installer and drafts a GitHub Release (CONTRIBUTE.md → 9).
+  push:
+    tags: ['v*']
+  # Manual run: builds the installer as a workflow artifact only, to check the build before tagging.
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  INSTALLER_BUDGET_MB: 15
+  BUNDLE_DIR: apps/desktop/src-tauri/target/release/bundle/nsis
+
+jobs:
+  installer:
+    name: Build installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The changelog needs the previous tag and the commits since it.
+          fetch-depth: 0
+
+      # A tag that does not match the app version would publish a mislabelled installer.
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          package_version=$(node -p "require('./apps/desktop/package.json').version")
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/src-tauri/Cargo.toml | head -1)
+          echo "tag=$tag_version package.json=$package_version Cargo.toml=$cargo_version"
+          if [ "$tag_version" != "$package_version" ] || [ "$tag_version" != "$cargo_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the app version. Bump package.json and Cargo.toml first."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # tauri build runs the frontend build itself (beforeBuildCommand) and makes the NSIS installer.
+      - run: pnpm build
+
+      - name: Find installer and check size budget
+        id: installer
+        run: |
+          installer=$(ls "$BUNDLE_DIR"/*-setup.exe)
+          size_bytes=$(stat -c %s "$installer")
+          size_mb=$(awk "BEGIN { printf \"%.1f\", $size_bytes / 1048576 }")
+          echo "path=$installer" >> "$GITHUB_OUTPUT"
+          echo "Installer: $(basename "$installer"), $size_mb MB (budget < $INSTALLER_BUDGET_MB MB)" >> "$GITHUB_STEP_SUMMARY"
+          if awk "BEGIN { exit !($size_bytes >= $INSTALLER_BUDGET_MB * 1048576) }"; then
+            echo "::warning::Installer is $size_mb MB, over the $INSTALLER_BUDGET_MB MB budget."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+
+      # Squash merges make every commit on main one PR, so the commit subjects are the changelog.
+      - name: Write changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          previous_tag=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          range="${previous_tag:+$previous_tag..}$GITHUB_REF_NAME"
+          {
+            echo "## Changes${previous_tag:+ since $previous_tag}"
+            echo
+            git log --no-merges --pretty='- %s' "$range"
+          } > changelog.md
+          cat changelog.md
+
+      # A draft, so a person checks the installer and notes before anyone can download them.
+      - name: Draft GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.installer.outputs.path }}" \
+            --draft --verify-tag \
+            --title "OW Meta $GITHUB_REF_NAME" \
+            --notes-file changelog.md
