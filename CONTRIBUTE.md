@@ -160,6 +160,9 @@ Meta snapshots per patch are seed data in `data/snapshots/<patch>.json`.
 - Add or update a snapshot in a **separate PR** with type `feat(data)` or `fix(data)`.
 - Include in the PR: patch version, fetch date, source, filters used.
 - Never edit numbers by hand in a fetched snapshot — re-fetch instead.
+- Fetch: `cargo run --example fetch_seed_snapshot` in `apps/desktop/src-tauri` (all maps, default
+  filters, ~35 s), then add the file to `BUNDLED_SEEDS` in `src/services/seed.rs`. The app
+  imports it on start, never over a newer refresh.
 - New patch → add it to `data/static/patches.json` in the same PR.
 
 ## 9. Versioning & releases

@@ -19,6 +19,8 @@ pub fn run() -> tauri::Result<()> {
             // Migrations and seeding run here, before any command can touch the DB.
             let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
             database.with(services::seed_catalog)?;
+            let seeded = database.with(services::import_seed_snapshots)?;
+            log::info!("imported {seeded} seed map snapshots");
             app.manage(state::stats_refresher(Arc::clone(&database))?);
             app.manage(database);
             Ok(())
