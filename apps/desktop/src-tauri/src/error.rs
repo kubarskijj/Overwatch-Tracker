@@ -51,6 +51,23 @@ impl AppError {
     }
 }
 
+/// The error a command rejects with (`ApiError` in docs/api.md). Built only at the command
+/// boundary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ApiError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+impl From<AppError> for ApiError {
+    fn from(error: AppError) -> Self {
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
+}
+
 impl From<rusqlite::Error> for AppError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Storage(error.to_string())
@@ -104,6 +121,16 @@ mod tests {
         let error = AppError::from(SourceError::Format("not an array".to_owned()));
         assert_eq!(error.kind(), ErrorKind::SourceFormat);
         assert!(error.to_string().contains("not an array"));
+    }
+
+    #[test]
+    fn serializes_an_api_error_as_in_the_contract() -> Result<(), serde_json::Error> {
+        let error = ApiError::from(AppError::RateLimited);
+        assert_eq!(
+            serde_json::to_string(&error)?,
+            r#"{"kind":"rate-limited","message":"the stats source is rate limiting us; try again later"}"#
+        );
+        Ok(())
     }
 
     #[test]
