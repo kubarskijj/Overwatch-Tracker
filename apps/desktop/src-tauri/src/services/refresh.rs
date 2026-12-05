@@ -117,9 +117,7 @@ impl<S: StatsSource + Sync> Refresher<S> {
         };
         let fetched = self.source.fetch_hero_rates(&source_request).await?;
         let rates = keep_known_heroes(fetched, &target.known_heroes)?;
-        let fetched_at = now
-            .format(&Rfc3339)
-            .map_err(|error| AppError::Internal(error.to_string()))?;
+        let fetched_at = format_fetched_at(now)?;
         let patch = target.key.patch.clone();
         let saved_at = fetched_at.clone();
         let entries_saved = self
@@ -169,8 +167,19 @@ impl<S: StatsSource + Sync> Refresher<S> {
     }
 }
 
+/// RFC 3339 in whole seconds (`"2026-12-03T20:11:08Z"`), as in docs/api.md: sub-second
+/// digits add nothing to "updated N min ago", and not every date parser takes 7 of them.
+fn format_fetched_at(now: OffsetDateTime) -> Result<String, AppError> {
+    let whole_seconds = now
+        .replace_nanosecond(0)
+        .map_err(|error| AppError::Internal(error.to_string()))?;
+    whole_seconds
+        .format(&Rfc3339)
+        .map_err(|error| AppError::Internal(error.to_string()))
+}
+
 /// `"YYYY-MM-DD"` of `now`, the format of `Patch::released_at`.
-fn today(now: OffsetDateTime) -> String {
+pub(super) fn today(now: OffsetDateTime) -> String {
     let date = now.date();
     format!(
         "{:04}-{:02}-{:02}",
@@ -393,6 +402,13 @@ mod tests {
         refresher.refresh(request("ilios"), clock()).await?;
         refresher.refresh(request("ilios"), clock()).await?;
         assert_eq!(refresher.source.calls.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn fetched_at_has_whole_seconds() -> Result<(), AppError> {
+        let now = datetime!(2026-12-03 20:11:08.2810612 UTC);
+        assert_eq!(format_fetched_at(now)?, "2026-12-03T20:11:08Z");
         Ok(())
     }
 

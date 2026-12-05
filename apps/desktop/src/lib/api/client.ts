@@ -2,9 +2,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { CommandArgs, CommandName, CommandResult } from './types';
 
 /**
- * The mock serves the UI in a plain browser (`pnpm --filter @ow-meta/desktop dev`), where
- * Tauri IPC does not exist. `VITE_API_MOCK=1` forces it inside the app as well, until the
- * backend implements every command (task 3.1).
+ * Inside the app every command goes to the Rust backend. The mock serves the UI in a plain
+ * browser (`pnpm dev:ui`), where Tauri IPC does not exist; `VITE_API_MOCK=1` forces it inside
+ * the app too, e.g. to work on the UI offline.
  */
 const useMock = import.meta.env.VITE_API_MOCK === '1' || !isTauri();
 

@@ -28,8 +28,8 @@ describe('mock get_map_meta', () => {
     expect(ana).toMatchObject({ role: 'support', pickRate: 29.1, pickRateDelta: 4.1 });
     const tracer = meta.entries.find((entry) => entry.heroId === 'tracer');
     expect(tracer).toMatchObject({ winRateDelta: null, pickRateDelta: null });
-    const lucio = meta.entries.find((entry) => entry.heroId === 'lucio');
-    expect(lucio?.lowSample).toBe(true);
+    // Same threshold as the backend: a pick rate under 2 %.
+    expect(meta.entries.every((entry) => entry.lowSample === entry.pickRate < 2)).toBe(true);
   });
 
   it('marks an old snapshot of the current patch as stale', async () => {
