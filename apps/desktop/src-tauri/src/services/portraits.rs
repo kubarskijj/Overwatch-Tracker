@@ -122,13 +122,13 @@ impl<S: ImageSource + Sync> Portraits<S> {
             "{hero_id}-{}.{CACHE_EXTENSION}",
             source_hash(&remote)
         ));
-        if let Ok(cached) = tokio::fs::read(&file).await {
+        if let Some(cached) = read_cached(&file).await {
             return Ok(cached);
         }
         let hero_lock = self.hero_lock(hero_id).await;
         let _downloading = hero_lock.lock().await;
         // Another request may have downloaded it while this one waited.
-        if let Ok(cached) = tokio::fs::read(&file).await {
+        if let Some(cached) = read_cached(&file).await {
             return Ok(cached);
         }
         let webp = self.download(&remote).await?;
@@ -195,6 +195,26 @@ impl<S: ImageSource + Sync> Portraits<S> {
         hero.map(|hero| hero.portrait_url)
             .ok_or_else(|| AppError::InvalidInput(format!("unknown hero {hero_id:?}")))
     }
+}
+
+/// The cached portrait, if there is a usable one. Anything else is a miss, so the portrait
+/// is downloaded again and the file overwritten: a missing file silently, and an unreadable,
+/// empty or non-WebP one (a disk error, a write cut short outside our rename) with a warning.
+async fn read_cached(file: &Path) -> Option<Vec<u8>> {
+    let bytes = match tokio::fs::read(file).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            log::warn!("cannot read the cached portrait {file:?}: {error}");
+            return None;
+        }
+    };
+    // Reads only the header: cheap, and enough to catch empty or foreign files.
+    if image::guess_format(&bytes).ok() != Some(ImageFormat::WebP) {
+        log::warn!("the cached portrait {file:?} is not a WebP image; downloading it again");
+        return None;
+    }
+    Some(bytes)
 }
 
 /// Writes through the temporary file `partial`, so a crash never leaves a half-written
@@ -390,6 +410,27 @@ mod tests {
                 source_hash("https://cdn.example/ana-new.png")
             )]
         );
+        clean_up(&dir)
+    }
+
+    #[tokio::test]
+    async fn an_empty_or_corrupt_cached_file_is_downloaded_again() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-corrupt");
+        let portraits = portraits(dir.clone(), &[])?;
+        portraits.portrait("ana").await?;
+        let [file] = cached_files(&dir)?.try_into().map_err(|files| {
+            AppError::Internal(format!("expected one cached file, got {files:?}"))
+        })?;
+        let file = dir.join(file);
+        for (calls, broken) in [(2, &b""[..]), (3, &b"<html>oops</html>"[..])] {
+            std::fs::write(&file, broken).map_err(|error| AppError::Storage(error.to_string()))?;
+            let webp = portraits.portrait("ana").await?;
+            assert_eq!(image::guess_format(&webp).ok(), Some(ImageFormat::WebP));
+            assert_eq!(portraits.source.calls(), calls);
+            let rewritten =
+                std::fs::read(&file).map_err(|error| AppError::Storage(error.to_string()))?;
+            assert_eq!(rewritten, webp);
+        }
         clean_up(&dir)
     }
 
