@@ -135,7 +135,7 @@ interface RefreshRequest extends StatsFilters {
 interface RefreshResult {
   patch: string;         // patch the snapshot was tagged with
   fetchedAt: string;
-  entriesSaved: number;
+  entriesSaved: number;  // 0 = the source has no data for this query; nothing saved
 }
 
 // ── Errors ───────────────────────────────────────────────────────────────────
@@ -162,7 +162,9 @@ interface ApiError {
 - `lib/api` exposes an `isApiError(value: unknown): value is ApiError` guard. Code that catches
   an error narrows it with the guard and treats anything else as `internal`.
 - A query with no data is **not** an error. `getMapMeta` returns `entries: []` and
-  `fetchedAt: null`.
+  `fetchedAt: null`. The same holds for `refreshStats`: when the source has no stats for the
+  query (an empty answer, or a map outside the competitive pool), it returns `entriesSaved: 0`
+  and the cached snapshot stays as it was.
 - If `refreshStats` fails, the cached snapshot stays as it was. The UI keeps showing it with a
   `StatusBanner` (DESIGN.md: "never an empty screen if cache exists").
 
