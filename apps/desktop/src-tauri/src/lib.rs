@@ -21,9 +21,9 @@ pub fn run() -> tauri::Result<()> {
             database.with(services::seed_catalog)?;
             let client = state::http_client()?;
             let portrait_dir = app.path().app_cache_dir()?.join("portraits");
-            app.manage(services::Portraits::new(
+            app.manage(state::LivePortraits::new(
                 Arc::clone(&database),
-                client.clone(),
+                sources::HttpImageSource::new(client.clone()),
                 portrait_dir,
             ));
             app.manage(state::stats_refresher(Arc::clone(&database), client));

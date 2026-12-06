@@ -5,7 +5,8 @@ use tauri::http::{Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 use crate::error::{AppError, ErrorKind};
-use crate::services::{Portraits, hero_id_from_path};
+use crate::services::hero_id_from_path;
+use crate::state::LivePortraits;
 
 /// A hero's portrait never changes under the same URL within a run.
 const CACHE_FOREVER: &str = "max-age=31536000, immutable";
@@ -23,7 +24,7 @@ pub fn handle<R: Runtime>(
             responder.respond(empty(StatusCode::NOT_FOUND));
             return;
         };
-        let portraits = app.state::<Portraits>();
+        let portraits = app.state::<LivePortraits>();
         let response = match portraits.portrait(hero_id).await {
             Ok(webp) => image(webp),
             Err(error) => {

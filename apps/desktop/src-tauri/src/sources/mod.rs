@@ -1,4 +1,4 @@
-//! External stats sources behind one trait, so the source can be swapped (ADR 0001).
+//! External sources behind traits, so they can be swapped (ADR 0001) and faked in tests.
 
 mod http;
 mod overfast;
@@ -10,9 +10,9 @@ use std::time::Duration;
 use crate::domain::{HeroRates, StatsFilters};
 
 use http::status_error;
-pub use http::{USER_AGENT, build_client, fetch_bytes};
+pub use http::{HttpImageSource, USER_AGENT, build_client};
 pub use overfast::{OVERFAST_BASE_URL, OverFastSource};
-pub use throttled::{RetryPolicy, ThrottledSource};
+pub use throttled::{RetryPolicy, ThrottledSource, with_retries};
 
 /// One query to a source: a map and the stats filters. The source always answers for the
 /// current patch; the snapshot service tags the result with it.
@@ -50,4 +50,10 @@ pub trait StatsSource {
         &self,
         request: &StatsRequest,
     ) -> impl Future<Output = Result<Vec<HeroRates>, SourceError>> + Send;
+}
+
+/// A source of image files, such as hero portraits.
+pub trait ImageSource {
+    /// The raw bytes of the image at `url`, in whatever format the server sends.
+    fn fetch_image(&self, url: &str) -> impl Future<Output = Result<Vec<u8>, SourceError>> + Send;
 }

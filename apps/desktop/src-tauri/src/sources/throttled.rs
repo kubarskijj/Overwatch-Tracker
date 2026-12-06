@@ -1,6 +1,7 @@
 //! Politeness and resilience for any [`StatsSource`]: one request in flight, a pause between
 //! requests, and retries with exponential backoff when the source is busy (ADR 0001).
 
+use std::future::Future;
 use std::time::Duration;
 
 use tokio::sync::Mutex;
@@ -43,8 +44,9 @@ impl Default for RetryPolicy {
 pub struct ThrottledSource<S> {
     inner: S,
     policy: RetryPolicy,
-    /// Held for the whole call, so only one request is in flight. Remembers when the last
-    /// request ended, to keep `min_interval`.
+    /// Held for the whole call, retries included, so only one request is in flight.
+    in_flight: Mutex<()>,
+    /// When the last request ended, to keep `min_interval`.
     last_request: Mutex<Option<Instant>>,
 }
 
@@ -53,8 +55,34 @@ impl<S> ThrottledSource<S> {
         Self {
             inner,
             policy,
+            in_flight: Mutex::new(()),
             last_request: Mutex::new(None),
         }
+    }
+}
+
+/// Runs `attempt` until it succeeds, fails in a way not worth retrying, or `policy` runs out
+/// of attempts, backing off between tries. Returns the last result.
+pub async fn with_retries<T, Attempt, Fut>(
+    policy: &RetryPolicy,
+    mut attempt: Attempt,
+) -> Result<T, SourceError>
+where
+    Attempt: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, SourceError>>,
+{
+    let mut retry = 0;
+    loop {
+        let result = attempt().await;
+        let delay = match &result {
+            Err(error) if retry + 1 < policy.max_attempts => retry_delay(policy, error, retry),
+            _ => None,
+        };
+        let Some(delay) = delay else {
+            return result;
+        };
+        sleep(delay).await;
+        retry += 1;
     }
 }
 
@@ -79,31 +107,26 @@ fn backoff(policy: &RetryPolicy, retry: u32) -> Duration {
         .saturating_mul(2u32.saturating_pow(retry))
 }
 
+impl<S: StatsSource + Sync> ThrottledSource<S> {
+    /// One request, at least `min_interval` after the previous one ended.
+    async fn attempt(&self, request: &StatsRequest) -> Result<Vec<HeroRates>, SourceError> {
+        let mut last_request = self.last_request.lock().await;
+        if let Some(ended) = *last_request {
+            sleep_until(ended + self.policy.min_interval).await;
+        }
+        let result = self.inner.fetch_hero_rates(request).await;
+        *last_request = Some(Instant::now());
+        result
+    }
+}
+
 impl<S: StatsSource + Sync> StatsSource for ThrottledSource<S> {
     async fn fetch_hero_rates(
         &self,
         request: &StatsRequest,
     ) -> Result<Vec<HeroRates>, SourceError> {
-        let mut last_request = self.last_request.lock().await;
-        let mut retry = 0;
-        loop {
-            if let Some(ended) = *last_request {
-                sleep_until(ended + self.policy.min_interval).await;
-            }
-            let result = self.inner.fetch_hero_rates(request).await;
-            *last_request = Some(Instant::now());
-            let delay = match &result {
-                Err(error) if retry + 1 < self.policy.max_attempts => {
-                    retry_delay(&self.policy, error, retry)
-                }
-                _ => None,
-            };
-            let Some(delay) = delay else {
-                return result;
-            };
-            sleep(delay).await;
-            retry += 1;
-        }
+        let _turn = self.in_flight.lock().await;
+        with_retries(&self.policy, || self.attempt(request)).await
     }
 }
 

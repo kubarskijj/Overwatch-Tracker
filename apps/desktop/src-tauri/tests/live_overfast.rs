@@ -38,6 +38,7 @@ async fn downloads_and_shrinks_a_portrait() -> Result<(), Box<dyn std::error::Er
     use ow_meta_lib::db::{Database, upsert_heroes};
     use ow_meta_lib::domain::{Hero, Role};
     use ow_meta_lib::services::{PORTRAIT_SIZE, Portraits};
+    use ow_meta_lib::sources::HttpImageSource;
 
     let db = Database::open_in_memory()?;
     db.with(|connection| {
@@ -52,7 +53,8 @@ async fn downloads_and_shrinks_a_portrait() -> Result<(), Box<dyn std::error::Er
         )
     })?;
     let dir = std::env::temp_dir().join(format!("ow-meta-live-portrait-{}", std::process::id()));
-    let portraits = Portraits::new(Arc::new(db), build_client()?, dir.clone());
+    let source = HttpImageSource::new(build_client()?);
+    let portraits = Portraits::new(Arc::new(db), source, dir.clone());
     let webp = portraits.portrait("ana").await?;
     let decoded = image::load_from_memory(&webp)?;
     assert_eq!(

@@ -5,7 +5,7 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
-use super::SourceError;
+use super::{ImageSource, SourceError};
 
 /// Names the app without anything about the user (CLAUDE.md → Data: respect the source).
 pub const USER_AGENT: &str = concat!("ow-meta/", env!("CARGO_PKG_VERSION"));
@@ -45,14 +45,27 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     Some(Duration::from_secs(seconds))
 }
 
-/// The body of a GET, for files such as portraits. A non-success status is an error
-/// (`RateLimited` for 429, `Status` otherwise).
-pub async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, SourceError> {
-    let response = client.get(url).send().await?;
-    if !response.status().is_success() {
-        return Err(status_error(&response));
+/// [`ImageSource`] over plain HTTP GET, on the shared client.
+#[derive(Debug, Clone)]
+pub struct HttpImageSource {
+    client: reqwest::Client,
+}
+
+impl HttpImageSource {
+    pub fn new(client: reqwest::Client) -> Self {
+        Self { client }
     }
-    Ok(response.bytes().await?.to_vec())
+}
+
+impl ImageSource for HttpImageSource {
+    /// A non-success status is an error (`RateLimited` for 429, `Status` otherwise).
+    async fn fetch_image(&self, url: &str) -> Result<Vec<u8>, SourceError> {
+        let response = self.client.get(url).send().await?;
+        if !response.status().is_success() {
+            return Err(status_error(&response));
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
 }
 
 #[cfg(test)]

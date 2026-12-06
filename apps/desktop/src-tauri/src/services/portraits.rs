@@ -12,7 +12,7 @@ use tokio::sync::Semaphore;
 
 use crate::db::{self, Database};
 use crate::error::AppError;
-use crate::sources::fetch_bytes;
+use crate::sources::ImageSource;
 
 /// URI scheme the UI loads portraits from (registered in `lib.rs`).
 pub const PORTRAIT_SCHEME: &str = "portrait";
@@ -56,21 +56,21 @@ pub fn to_portrait_webp(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
     Ok(webp)
 }
 
-/// Serves portraits from the disk cache, fetching the missing ones.
+/// Serves portraits from the disk cache, fetching the missing ones from `S`.
 #[derive(Debug)]
-pub struct Portraits {
+pub struct Portraits<S> {
     db: Arc<Database>,
-    client: reqwest::Client,
+    source: S,
     dir: PathBuf,
     downloads: Semaphore,
 }
 
-impl Portraits {
+impl<S: ImageSource + Sync> Portraits<S> {
     /// `dir` is created on the first download.
-    pub fn new(db: Arc<Database>, client: reqwest::Client, dir: PathBuf) -> Self {
+    pub fn new(db: Arc<Database>, source: S, dir: PathBuf) -> Self {
         Self {
             db,
-            client,
+            source,
             dir,
             downloads: Semaphore::new(MAX_PARALLEL_DOWNLOADS),
         }
@@ -89,7 +89,7 @@ impl Portraits {
                 .acquire()
                 .await
                 .map_err(|error| AppError::Internal(error.to_string()))?;
-            fetch_bytes(&self.client, &remote).await?
+            self.source.fetch_image(&remote).await?
         };
         let webp = tokio::task::spawn_blocking(move || to_portrait_webp(&downloaded))
             .await
@@ -123,8 +123,11 @@ async fn save(file: &Path, bytes: &[u8]) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
-    use crate::sources::build_client;
+    use crate::services::seed_catalog;
+    use crate::sources::SourceError;
 
     fn png(width: u32, height: u32) -> Result<Vec<u8>, image::ImageError> {
         let image = image::RgbaImage::from_pixel(width, height, image::Rgba([240, 100, 0, 255]));
@@ -134,16 +137,56 @@ mod tests {
         Ok(bytes)
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("ow-meta-{name}-{}", std::process::id()))
+    /// Answers with the scripted statuses in order (0 = success), then with a PNG. Counts
+    /// calls, and yields once per call so that a parallel request can run in between.
+    #[derive(Default)]
+    struct FakeImages {
+        statuses: std::sync::Mutex<Vec<u16>>,
+        calls: AtomicUsize,
     }
 
-    fn portraits(dir: PathBuf) -> Result<Portraits, AppError> {
-        Ok(Portraits::new(
-            Arc::new(Database::open_in_memory()?),
-            build_client()?,
-            dir,
-        ))
+    impl FakeImages {
+        fn new(statuses: &[u16]) -> Self {
+            let mut statuses = statuses.to_vec();
+            statuses.reverse();
+            Self {
+                statuses: std::sync::Mutex::new(statuses),
+                ..Self::default()
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    impl ImageSource for FakeImages {
+        async fn fetch_image(&self, _url: &str) -> Result<Vec<u8>, SourceError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            tokio::task::yield_now().await;
+            let status = self.statuses.lock().map_or(0, |mut s| s.pop().unwrap_or(0));
+            if status != 0 {
+                return Err(SourceError::Status(status));
+            }
+            png(80, 80).map_err(|error| SourceError::Format(error.to_string()))
+        }
+    }
+
+    /// A unique, empty cache directory per test.
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ow-meta-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn portraits(dir: PathBuf, statuses: &[u16]) -> Result<Portraits<FakeImages>, AppError> {
+        let db = Database::open_in_memory()?;
+        db.with(seed_catalog)?;
+        Ok(Portraits::new(Arc::new(db), FakeImages::new(statuses), dir))
+    }
+
+    fn clean_up(dir: &Path) -> Result<(), AppError> {
+        std::fs::remove_dir_all(dir).map_err(|error| AppError::Storage(error.to_string()))
     }
 
     #[test]
@@ -190,22 +233,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn serves_a_cached_portrait_without_the_network() -> Result<(), AppError> {
+    async fn downloads_once_then_serves_from_disk() -> Result<(), AppError> {
         let dir = temp_dir("portrait-cache");
-        save(&dir.join("ana.webp"), b"cached").await?;
-        let served = portraits(dir.clone())?.portrait("ana").await?;
-        assert_eq!(served, b"cached");
-        tokio::fs::remove_dir_all(&dir)
-            .await
-            .map_err(|error| AppError::Storage(error.to_string()))
+        let portraits = portraits(dir.clone(), &[])?;
+        let downloaded = portraits.portrait("ana").await?;
+        assert_eq!(portraits.portrait("ana").await?, downloaded);
+        assert_eq!(portraits.source.calls(), 1);
+        clean_up(&dir)
     }
 
     #[tokio::test]
     async fn an_unknown_hero_is_invalid_input() -> Result<(), AppError> {
-        let result = portraits(temp_dir("portrait-unknown"))?
-            .portrait("nobody")
-            .await;
+        let portraits = portraits(temp_dir("portrait-unknown"), &[])?;
+        let result = portraits.portrait("nobody").await;
         assert!(matches!(result, Err(AppError::InvalidInput(_))));
+        assert_eq!(portraits.source.calls(), 0);
         Ok(())
     }
 }
