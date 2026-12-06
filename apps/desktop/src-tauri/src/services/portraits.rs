@@ -7,14 +7,16 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use image::ImageFormat;
 use image::imageops::FilterType;
 use tokio::sync::{Mutex, Semaphore};
+use tokio::time::Instant;
 
 use crate::db::{self, Database};
 use crate::error::AppError;
-use crate::sources::ImageSource;
+use crate::sources::{ImageSource, RetryPolicy, with_retries};
 
 /// URI scheme the UI loads portraits from (registered in `lib.rs`).
 pub const PORTRAIT_SCHEME: &str = "portrait";
@@ -24,6 +26,13 @@ pub const PORTRAIT_SIZE: u32 = 64;
 /// at a time (CLAUDE.md: rate-limit requests).
 const MAX_PARALLEL_DOWNLOADS: usize = 4;
 const CACHE_EXTENSION: &str = "webp";
+/// After a failed download, requests for the same image fail at once for this long, so map
+/// switches do not hit the CDN again and again for a broken portrait.
+const FAILED_PORTRAIT_COOLDOWN: Duration = Duration::from_secs(5 * 60);
+/// Largest source image we decode. Portraits are a few hundred pixels; this only stops a
+/// huge or decompression-bomb image from blowing the RAM budget.
+const MAX_SOURCE_SIDE: u32 = 2048;
+const MAX_DECODE_ALLOC: u64 = 32 * 1024 * 1024;
 /// A portrait being written; renamed to its final name once complete.
 const PARTIAL_EXTENSION: &str = "part";
 
@@ -78,9 +87,19 @@ pub fn hero_id_from_path(path: &str) -> Option<&str> {
 }
 
 /// Any image the CDN serves, cropped to a centred square and shrunk to a 64×64 WebP.
+/// Images over [`MAX_SOURCE_SIDE`] are refused.
 pub fn to_portrait_webp(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
-    let image = image::load_from_memory(bytes)
-        .map_err(|error| AppError::SourceFormat(format!("portrait is not an image: {error}")))?;
+    let not_an_image =
+        |error: &dyn std::fmt::Display| AppError::SourceFormat(format!("bad portrait: {error}"));
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| not_an_image(&error))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SOURCE_SIDE);
+    limits.max_image_height = Some(MAX_SOURCE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    reader.limits(limits);
+    let image = reader.decode().map_err(|error| not_an_image(&error))?;
     let small = image.resize_to_fill(PORTRAIT_SIZE, PORTRAIT_SIZE, FilterType::Lanczos3);
     let mut webp = Vec::new();
     image::DynamicImage::ImageRgba8(small.to_rgba8())
@@ -100,6 +119,9 @@ pub struct Portraits<S> {
     hero_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Makes every temporary file name unique.
     writes: AtomicU64,
+    retry: RetryPolicy,
+    /// When the download of a source URL last failed.
+    failures: Mutex<HashMap<String, Instant>>,
 }
 
 impl<S: ImageSource + Sync> Portraits<S> {
@@ -112,10 +134,13 @@ impl<S: ImageSource + Sync> Portraits<S> {
             downloads: Semaphore::new(MAX_PARALLEL_DOWNLOADS),
             hero_locks: Mutex::default(),
             writes: AtomicU64::new(0),
+            retry: RetryPolicy::default(),
+            failures: Mutex::default(),
         }
     }
 
-    /// WebP bytes of the hero's portrait. Unknown hero → `invalid-input`.
+    /// WebP bytes of the hero's portrait. Unknown hero → `invalid-input`; an image that failed
+    /// less than [`FAILED_PORTRAIT_COOLDOWN`] ago → `rate-limited`, without a request.
     pub async fn portrait(&self, hero_id: &str) -> Result<Vec<u8>, AppError> {
         let remote = self.remote_url(hero_id).await?;
         let file = self.dir.join(format!(
@@ -131,7 +156,17 @@ impl<S: ImageSource + Sync> Portraits<S> {
         if let Some(cached) = read_cached(&file).await {
             return Ok(cached);
         }
-        let webp = self.download(&remote).await?;
+        self.check_cooldown(&remote).await?;
+        let webp = match self.download(&remote).await {
+            Ok(webp) => webp,
+            Err(error) => {
+                self.failures
+                    .lock()
+                    .await
+                    .insert(remote.clone(), Instant::now());
+                return Err(error);
+            }
+        };
         let partial = file.with_extension(format!(
             "{}.{PARTIAL_EXTENSION}",
             self.writes.fetch_add(1, Ordering::Relaxed)
@@ -149,7 +184,18 @@ impl<S: ImageSource + Sync> Portraits<S> {
         Arc::clone(locks.entry(hero_id.to_owned()).or_default())
     }
 
-    /// Fetches the image at `remote` and converts it to a portrait.
+    async fn check_cooldown(&self, remote: &str) -> Result<(), AppError> {
+        let failures = self.failures.lock().await;
+        let recent = failures
+            .get(remote)
+            .is_some_and(|failed| failed.elapsed() < FAILED_PORTRAIT_COOLDOWN);
+        if recent {
+            return Err(AppError::RateLimited);
+        }
+        Ok(())
+    }
+
+    /// Fetches the image at `remote`, retrying a busy CDN, and converts it to a portrait.
     async fn download(&self, remote: &str) -> Result<Vec<u8>, AppError> {
         let downloaded = {
             let _permit = self
@@ -157,7 +203,7 @@ impl<S: ImageSource + Sync> Portraits<S> {
                 .acquire()
                 .await
                 .map_err(|error| AppError::Internal(error.to_string()))?;
-            self.source.fetch_image(remote).await?
+            with_retries(&self.retry, || self.source.fetch_image(remote)).await?
         };
         tokio::task::spawn_blocking(move || to_portrait_webp(&downloaded))
             .await
@@ -272,8 +318,10 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             tokio::task::yield_now().await;
             let status = self.statuses.lock().map_or(0, |mut s| s.pop().unwrap_or(0));
-            if status != 0 {
-                return Err(SourceError::Status(status));
+            match status {
+                0 => {}
+                429 => return Err(SourceError::RateLimited { retry_after: None }),
+                status => return Err(SourceError::Status(status)),
             }
             png(80, 80).map_err(|error| SourceError::Format(error.to_string()))
         }
@@ -312,6 +360,13 @@ mod tests {
     fn rejects_bytes_that_are_not_an_image() {
         let result = to_portrait_webp(b"<html>not found</html>");
         assert!(matches!(result, Err(AppError::SourceFormat(_))));
+    }
+
+    #[test]
+    fn refuses_a_huge_image() -> Result<(), image::ImageError> {
+        let result = to_portrait_webp(&png(MAX_SOURCE_SIDE + 1, 4)?);
+        assert!(matches!(result, Err(AppError::SourceFormat(_))));
+        Ok(())
     }
 
     #[test]
@@ -431,6 +486,35 @@ mod tests {
                 std::fs::read(&file).map_err(|error| AppError::Storage(error.to_string()))?;
             assert_eq!(rewritten, webp);
         }
+        clean_up(&dir)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retries_a_busy_source() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-busy");
+        let portraits = portraits(dir.clone(), &[503, 429])?;
+        portraits.portrait("ana").await?;
+        assert_eq!(portraits.source.calls(), 3);
+        clean_up(&dir)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_portrait_waits_for_the_cooldown() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-failed");
+        let portraits = portraits(dir.clone(), &[404])?;
+        assert!(matches!(
+            portraits.portrait("ana").await,
+            Err(AppError::SourceFormat(_))
+        ));
+        assert!(matches!(
+            portraits.portrait("ana").await,
+            Err(AppError::RateLimited)
+        ));
+        assert_eq!(portraits.source.calls(), 1);
+        assert!(!dir.exists(), "a failed portrait must not be cached");
+        tokio::time::advance(FAILED_PORTRAIT_COOLDOWN).await;
+        portraits.portrait("ana").await?;
+        assert_eq!(portraits.source.calls(), 2);
         clean_up(&dir)
     }
 
