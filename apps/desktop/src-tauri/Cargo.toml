@@ -22,6 +22,7 @@ tokio = { version = "1", default-features = false, features = ["rt", "sync", "ti
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 time = { version = "0.3.45", features = ["formatting", "parsing"] }
 log = "0.4.35"
+tauri-plugin-log = "2"
 
 # Small and fast release binary (see performance budgets in CLAUDE.md).
 [profile.release]
