@@ -25,10 +25,21 @@ pub fn run() -> tauri::Result<()> {
                 Ok(seeded) => log::info!("imported {seeded} seed map snapshots"),
                 Err(error) => log::warn!("seed snapshots not imported: {error}"),
             }
-            app.manage(state::stats_refresher(Arc::clone(&database))?);
+            let client = state::http_client()?;
+            let portrait_dir = app.path().app_cache_dir()?.join("portraits");
+            app.manage(state::LivePortraits::new(
+                Arc::clone(&database),
+                sources::HttpImageSource::new(client.clone()),
+                portrait_dir,
+            ));
+            app.manage(state::stats_refresher(Arc::clone(&database), client));
             app.manage(database);
             Ok(())
         })
+        .register_asynchronous_uri_scheme_protocol(
+            services::PORTRAIT_SCHEME,
+            commands::portraits::handle,
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
             commands::catalog::get_catalog,

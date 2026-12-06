@@ -172,6 +172,10 @@ Meta snapshots per patch are seed data in `data/snapshots/<patch>.json`.
 - SemVer, beta stays in `0.x.y`: `feat` → minor, `fix`/`perf` → patch.
 - Release = tag `v0.y.z` on `main` + GitHub Release with installer and changelog generated from commits.
 - Version is bumped in `package.json`, `Cargo.toml` and `tauri.conf.json` together (`build: bump version to 0.y.z`).
+- Pushing the tag runs `.github/workflows/release.yml`: it checks the tag matches the version, builds
+  the NSIS installer, warns if it is over the 15 MB budget, and creates a **draft** Release with the
+  installer and the commit list since the previous tag. Check the installer, then publish the draft.
+- To try the build without a tag: Actions → Release → Run workflow (the installer is a workflow artifact).
 
 ## 10. Working with Claude / AI tools
 
