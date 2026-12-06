@@ -8,10 +8,9 @@ pub mod services;
 pub mod sources;
 mod state;
 
-use std::sync::Arc;
-
 use log::LevelFilter;
 use tauri::Manager;
+use time::OffsetDateTime;
 
 /// Dev builds log more to help debugging; release keeps the log file small and quiet.
 const LOG_LEVEL: LevelFilter = if cfg!(debug_assertions) {
@@ -23,15 +22,13 @@ const LOG_LEVEL: LevelFilter = if cfg!(debug_assertions) {
 /// Builds and runs the Tauri application until the last window is closed.
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
-        // Registered before `setup`, so warnings logged in `setup` reach the log file
+        // Registered before `setup`, so DB recovery warnings in `setup` reach the log file
         // (in the app log dir) and stdout.
         .plugin(tauri_plugin_log::Builder::new().level(LOG_LEVEL).build())
         .setup(|app| {
             // Migrations and seeding run here, before any command can touch the DB.
-            let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
-            database.with(services::seed_catalog)?;
-            app.manage(state::stats_refresher(Arc::clone(&database))?);
-            app.manage(database);
+            let data_dir = app.path().app_data_dir()?;
+            app.manage(state::AppState::open(&data_dir, OffsetDateTime::now_utc())?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
