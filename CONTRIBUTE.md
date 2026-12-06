@@ -162,7 +162,9 @@ Meta snapshots per patch are seed data in `data/snapshots/<patch>.json`.
 - Never edit numbers by hand in a fetched snapshot — re-fetch instead.
 - Fetch: `cargo run --example fetch_seed_snapshot` in `apps/desktop/src-tauri` (all maps, default
   filters, ~35 s), then add the file to `BUNDLED_SEEDS` in `src/services/seed.rs`. The app
-  imports it on start, never over a newer refresh.
+  imports it on start, never over a newer refresh. If any map fails to fetch, nothing is
+  written: run it again (`-- --allow-partial` writes the rest, but CI rejects a seed that
+  misses a map).
 - New patch → add it to `data/static/patches.json` in the same PR.
 
 ## 9. Versioning & releases
