@@ -6,10 +6,14 @@ use std::collections::BTreeMap;
 
 use rusqlite::{Connection, Transaction};
 use serde::{Deserialize, Serialize};
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::db;
-use crate::domain::{HeroRates, Input, RankTier, Region, SnapshotKey, StatsFilters};
+use crate::domain::{HeroRates, Input, MAX_RATE, RankTier, Region, SnapshotKey, StatsFilters};
 use crate::error::AppError;
+
+use super::refresh::format_fetched_at;
 
 /// The filters seeds are fetched with: the UI's defaults (`DEFAULT_FILTERS` in
 /// `src/lib/domain/selection.ts`), i.e. what a first launch shows.
@@ -51,9 +55,52 @@ pub fn import_seed_snapshots(connection: &mut Connection) -> Result<usize, AppEr
     Ok(written)
 }
 
+/// Reads and checks one bundled seed. CI runs this on every bundled file
+/// (`bundled_seeds_cover_the_catalog_with_the_default_filters`), so a bad seed fails there,
+/// not at a user's launch.
 fn parse_seed(file: &str, json: &str) -> Result<SeedSnapshot, AppError> {
-    serde_json::from_str(json)
-        .map_err(|error| AppError::Internal(format!("bundled seed {file} is invalid: {error}")))
+    let invalid =
+        |reason: String| AppError::Internal(format!("bundled seed {file} is invalid: {reason}"));
+    let mut seed: SeedSnapshot =
+        serde_json::from_str(json).map_err(|error| invalid(error.to_string()))?;
+    validate_seed(&mut seed).map_err(invalid)?;
+    Ok(seed)
+}
+
+/// Checks what serde cannot, and puts `fetched_at` in the form refresh writes, so that
+/// comparing the two as strings in [`import_seed`] orders them by time. Returns why the
+/// seed is invalid.
+fn validate_seed(seed: &mut SeedSnapshot) -> Result<(), String> {
+    seed.fetched_at = canonical_fetched_at(&seed.fetched_at)?;
+    for (map_id, rates) in &seed.maps {
+        // Writing no rows leaves no snapshot behind, so the map would be imported again on
+        // every start.
+        if rates.is_empty() {
+            return Err(format!("map {map_id} has no heroes"));
+        }
+        let out_of_range = rates
+            .iter()
+            .find(|rates| !is_rate(rates.pick_rate) || !is_rate(rates.win_rate));
+        if let Some(rates) = out_of_range {
+            return Err(format!(
+                "{map_id}/{}: rate out of range (pick {}, win {})",
+                rates.hero_id, rates.pick_rate, rates.win_rate
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `value` as refresh writes it: RFC 3339 in UTC with a `Z`, whole seconds.
+fn canonical_fetched_at(value: &str) -> Result<String, String> {
+    let parsed = OffsetDateTime::parse(value, &Rfc3339)
+        .map_err(|error| format!("fetchedAt {value:?} is not RFC 3339: {error}"))?;
+    format_fetched_at(parsed.to_offset(UtcOffset::UTC)).map_err(|error| error.to_string())
+}
+
+/// A percentage. NaN and infinities are outside the range too.
+fn is_rate(value: f64) -> bool {
+    (0.0..=MAX_RATE).contains(&value)
 }
 
 /// Writes each map of `seed`, unless the DB holds that snapshot from the same fetch or a later
@@ -200,6 +247,62 @@ mod tests {
             assert!(unknown.is_empty(), "{file}: unknown heroes {unknown:?}");
         }
         Ok(())
+    }
+
+    fn reparse(seed: &SeedSnapshot) -> Result<SeedSnapshot, AppError> {
+        let json =
+            serde_json::to_string(seed).map_err(|error| AppError::Internal(error.to_string()))?;
+        parse_seed("test.json", &json)
+    }
+
+    #[test]
+    fn puts_fetched_at_in_the_refresh_form() -> Result<(), AppError> {
+        for written in [
+            "2026-12-02T10:00:00+00:00",
+            "2026-12-02T11:00:00.75+01:00",
+            "2026-12-02T10:00:00Z",
+        ] {
+            let seed = SeedSnapshot {
+                fetched_at: written.into(),
+                ..seed(&["ilios"])
+            };
+            assert_eq!(reparse(&seed)?.fetched_at, SEEDED, "{written}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_malformed_fetched_at() {
+        for written in ["yesterday", "2026-12-02 10:00:00", ""] {
+            let seed = SeedSnapshot {
+                fetched_at: written.into(),
+                ..seed(&["ilios"])
+            };
+            assert!(reparse(&seed).is_err(), "{written:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_map_without_heroes() {
+        let mut seed = seed(&["kings-row"]);
+        seed.maps.insert("ilios".into(), Vec::new());
+        assert!(reparse(&seed).is_err());
+    }
+
+    #[test]
+    fn rejects_rates_out_of_range() {
+        for (pick_rate, win_rate) in [(250.0, 50.0), (-1.0, 50.0), (10.0, 100.5)] {
+            let mut seed = seed(&["ilios"]);
+            seed.maps.insert(
+                "ilios".into(),
+                vec![HeroRates {
+                    hero_id: "ana".into(),
+                    pick_rate,
+                    win_rate,
+                }],
+            );
+            assert!(reparse(&seed).is_err(), "pick {pick_rate}, win {win_rate}");
+        }
     }
 
     #[test]
