@@ -8,7 +8,8 @@ use crate::error::{AppError, ErrorKind};
 use crate::services::hero_id_from_path;
 use crate::state::LivePortraits;
 
-/// A hero's portrait never changes under the same URL within a run.
+/// The URL names the source image (`?v=<hash>`), so its content never changes; a new
+/// image gets a new URL.
 const CACHE_FOREVER: &str = "max-age=31536000, immutable";
 
 /// Answers asynchronously: a missing portrait is downloaded first.

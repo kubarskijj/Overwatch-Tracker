@@ -34,8 +34,9 @@ export interface Hero {
   id: string;
   name: string;
   role: Role;
-  /** Usable directly as <img src>: the app's `portrait` scheme (`http://portrait.localhost/<id>`
-   *  on Windows). The backend downloads the image on first display and serves a cached 64×64 WebP.
+  /** Usable directly as <img src>: the app's `portrait` scheme
+   *  (`http://portrait.localhost/<id>?v=<hash>` on Windows; `hash` changes with the source image).
+   *  The backend downloads the image on first display and serves a cached 64×64 WebP.
    *  The browser mock keeps the remote CDN URLs. */
   portraitUrl: string;
 }

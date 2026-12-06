@@ -66,7 +66,7 @@ pub async fn get_catalog(db: &Arc<Database>) -> Result<Catalog, AppError> {
         let heroes = db::all_heroes(connection)?
             .into_iter()
             .map(|hero| Hero {
-                portrait_url: portrait_url(&hero.id),
+                portrait_url: portrait_url(&hero.id, &hero.portrait_url),
                 ..hero
             })
             .collect();

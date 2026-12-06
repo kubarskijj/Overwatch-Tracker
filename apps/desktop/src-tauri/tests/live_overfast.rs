@@ -61,7 +61,8 @@ async fn downloads_and_shrinks_a_portrait() -> Result<(), Box<dyn std::error::Er
         (decoded.width(), decoded.height()),
         (PORTRAIT_SIZE, PORTRAIT_SIZE)
     );
-    assert!(dir.join("ana.webp").exists());
+    let cached = std::fs::read_dir(&dir)?.filter_map(Result::ok).count();
+    assert_eq!(cached, 1);
     println!("portrait: {} bytes", webp.len());
     std::fs::remove_dir_all(dir)?;
     Ok(())

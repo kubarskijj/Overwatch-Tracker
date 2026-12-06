@@ -27,17 +27,46 @@ const CACHE_EXTENSION: &str = "webp";
 /// A portrait being written; renamed to its final name once complete.
 const PARTIAL_EXTENSION: &str = "part";
 
-/// The `portraitUrl` the UI gets for a hero. WebView2 (Windows) serves custom schemes as
-/// `http://<scheme>.localhost`, the other webviews as `<scheme>://localhost`.
-pub fn portrait_url(hero_id: &str) -> String {
+/// Length of [`source_hash`] in hex digits.
+const SOURCE_HASH_LEN: usize = 16;
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// The `portraitUrl` the UI gets for a hero whose image is at `remote`. WebView2 (Windows)
+/// serves custom schemes as `http://<scheme>.localhost`, the other webviews as
+/// `<scheme>://localhost`. The `v` query names the source image, so a new image gets a new
+/// URL and the webview's own cache never serves the old one.
+pub fn portrait_url(hero_id: &str, remote: &str) -> String {
+    let version = source_hash(remote);
     if cfg!(windows) {
-        format!("http://{PORTRAIT_SCHEME}.localhost/{hero_id}")
+        format!("http://{PORTRAIT_SCHEME}.localhost/{hero_id}?v={version}")
     } else {
-        format!("{PORTRAIT_SCHEME}://localhost/{hero_id}")
+        format!("{PORTRAIT_SCHEME}://localhost/{hero_id}?v={version}")
     }
 }
 
-/// The hero id in a portrait request path (`"/ana"` → `"ana"`). Ids are lower-kebab-case;
+/// FNV-1a of the source URL, as fixed-width hex. Stable across builds and Rust versions,
+/// unlike `DefaultHasher`, so cached files keep their names after an update.
+fn source_hash(remote: &str) -> String {
+    let hash = remote.bytes().fold(FNV_OFFSET_BASIS, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+    });
+    format!("{hash:0width$x}", width = SOURCE_HASH_LEN)
+}
+
+/// Whether `name` is a cached portrait of `hero_id`, for any source image. Ids may contain
+/// `-` (`soldier-76`), so the rest must be exactly a hash.
+fn is_cache_file_of(name: &str, hero_id: &str) -> bool {
+    name.strip_prefix(hero_id)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .and_then(|rest| rest.strip_suffix(&format!(".{CACHE_EXTENSION}")))
+        .is_some_and(|hash| {
+            hash.len() == SOURCE_HASH_LEN && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
+/// The hero id in a portrait request path (`"/ana"` → `"ana"`; the query is not part of
+/// the path). Ids are lower-kebab-case;
 /// anything else is refused, so a path can never leave the cache directory.
 pub fn hero_id_from_path(path: &str) -> Option<&str> {
     let id = path.strip_prefix('/')?;
@@ -88,7 +117,11 @@ impl<S: ImageSource + Sync> Portraits<S> {
 
     /// WebP bytes of the hero's portrait. Unknown hero → `invalid-input`.
     pub async fn portrait(&self, hero_id: &str) -> Result<Vec<u8>, AppError> {
-        let file = self.dir.join(format!("{hero_id}.{CACHE_EXTENSION}"));
+        let remote = self.remote_url(hero_id).await?;
+        let file = self.dir.join(format!(
+            "{hero_id}-{}.{CACHE_EXTENSION}",
+            source_hash(&remote)
+        ));
         if let Ok(cached) = tokio::fs::read(&file).await {
             return Ok(cached);
         }
@@ -98,14 +131,15 @@ impl<S: ImageSource + Sync> Portraits<S> {
         if let Ok(cached) = tokio::fs::read(&file).await {
             return Ok(cached);
         }
-        let webp = self.download(hero_id).await?;
+        let webp = self.download(&remote).await?;
         let partial = file.with_extension(format!(
             "{}.{PARTIAL_EXTENSION}",
             self.writes.fetch_add(1, Ordering::Relaxed)
         ));
-        if let Err(error) = save(&file, &partial, &webp).await {
+        match save(&file, &partial, &webp).await {
+            Ok(()) => self.remove_older_versions(hero_id, &file).await,
             // The image is fine; it is just downloaded again next run.
-            log::warn!("cannot cache the portrait of {hero_id}: {error}");
+            Err(error) => log::warn!("cannot cache the portrait of {hero_id}: {error}"),
         }
         Ok(webp)
     }
@@ -115,20 +149,41 @@ impl<S: ImageSource + Sync> Portraits<S> {
         Arc::clone(locks.entry(hero_id.to_owned()).or_default())
     }
 
-    /// Fetches the hero's image and converts it to a portrait.
-    async fn download(&self, hero_id: &str) -> Result<Vec<u8>, AppError> {
-        let remote = self.remote_url(hero_id).await?;
+    /// Fetches the image at `remote` and converts it to a portrait.
+    async fn download(&self, remote: &str) -> Result<Vec<u8>, AppError> {
         let downloaded = {
             let _permit = self
                 .downloads
                 .acquire()
                 .await
                 .map_err(|error| AppError::Internal(error.to_string()))?;
-            self.source.fetch_image(&remote).await?
+            self.source.fetch_image(remote).await?
         };
         tokio::task::spawn_blocking(move || to_portrait_webp(&downloaded))
             .await
             .map_err(|error| AppError::Internal(format!("portrait task failed: {error}")))?
+    }
+
+    /// Deletes the hero's cached portraits other than `current`: they came from an image
+    /// the catalog no longer points at. Best effort; a leftover file is only wasted space.
+    async fn remove_older_versions(&self, hero_id: &str, current: &Path) {
+        let Ok(mut entries) = tokio::fs::read_dir(&self.dir).await else {
+            return;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            let name = entry.file_name();
+            let is_old = path != current
+                && name
+                    .to_str()
+                    .is_some_and(|name| is_cache_file_of(name, hero_id));
+            if !is_old {
+                continue;
+            }
+            if let Err(error) = tokio::fs::remove_file(&path).await {
+                log::warn!("cannot remove the old portrait {path:?}: {error}");
+            }
+        }
     }
 
     async fn remote_url(&self, hero_id: &str) -> Result<String, AppError> {
@@ -258,10 +313,34 @@ mod tests {
     }
 
     #[test]
-    fn portrait_urls_use_the_app_scheme() {
-        let url = portrait_url("ana");
-        assert!(url.ends_with("/ana"));
+    fn portrait_urls_use_the_app_scheme_and_name_the_source() {
+        let url = portrait_url("ana", "https://cdn.example/ana.png");
         assert!(url.contains(PORTRAIT_SCHEME));
+        assert!(url.contains("/ana?v="));
+        assert_ne!(url, portrait_url("ana", "https://cdn.example/ana-v2.png"));
+    }
+
+    #[test]
+    fn source_hash_is_fnv1a_and_fixed_width() {
+        // Known FNV-1a 64 values, so the hash cannot drift between builds.
+        assert_eq!(source_hash(""), "cbf29ce484222325");
+        assert_eq!(source_hash("a"), "af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn recognizes_cache_files_of_one_hero() {
+        let hash = source_hash("x");
+        assert!(is_cache_file_of(&format!("ana-{hash}.webp"), "ana"));
+        assert!(is_cache_file_of(
+            &format!("soldier-76-{hash}.webp"),
+            "soldier-76"
+        ));
+        assert!(!is_cache_file_of(
+            &format!("soldier-76-{hash}.webp"),
+            "soldier"
+        ));
+        assert!(!is_cache_file_of(&format!("ana-{hash}.0.part"), "ana"));
+        assert!(!is_cache_file_of("ana-old.webp", "ana"));
     }
 
     #[tokio::test]
@@ -271,6 +350,46 @@ mod tests {
         let downloaded = portraits.portrait("ana").await?;
         assert_eq!(portraits.portrait("ana").await?, downloaded);
         assert_eq!(portraits.source.calls(), 1);
+        clean_up(&dir)
+    }
+
+    fn cached_files(dir: &Path) -> Result<Vec<String>, AppError> {
+        let entries =
+            std::fs::read_dir(dir).map_err(|error| AppError::Storage(error.to_string()))?;
+        Ok(entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect())
+    }
+
+    fn point_ana_at(portraits: &Portraits<FakeImages>, remote: &str) -> Result<(), AppError> {
+        portraits.db.with(|connection| {
+            let mut ana = db::find_hero(connection, "ana")?
+                .ok_or_else(|| AppError::Internal("ana is not seeded".into()))?;
+            ana.portrait_url = remote.to_owned();
+            db::upsert_heroes(connection, &[ana])
+        })
+    }
+
+    #[tokio::test]
+    async fn a_new_source_image_is_downloaded_and_replaces_the_old_one() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-changed");
+        let portraits = portraits(dir.clone(), &[])?;
+        portraits.portrait("ana").await?;
+        let before = cached_files(&dir)?;
+        point_ana_at(&portraits, "https://cdn.example/ana-new.png")?;
+        portraits.portrait("ana").await?;
+        let after = cached_files(&dir)?;
+        assert_eq!(portraits.source.calls(), 2);
+        assert_eq!((before.len(), after.len()), (1, 1));
+        assert_ne!(before, after);
+        assert_eq!(
+            after,
+            [format!(
+                "ana-{}.webp",
+                source_hash("https://cdn.example/ana-new.png")
+            )]
+        );
         clean_up(&dir)
     }
 
