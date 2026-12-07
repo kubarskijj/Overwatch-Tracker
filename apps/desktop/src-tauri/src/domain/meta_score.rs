@@ -13,7 +13,8 @@ const WIN_EDGE_WEIGHT: f64 = 10.0;
 /// Points per point of popularity (`0–100`).
 const POPULARITY_WEIGHT: f64 = 0.5;
 const EVEN_WIN_RATE: f64 = 50.0;
-const MAX_RATE: f64 = 100.0;
+/// Rates are percentages: `0–100`.
+pub const MAX_RATE: f64 = 100.0;
 
 /// Meta score of a hero from its win rate and pick rate, both in percent (`0–100`).
 /// Higher is better.

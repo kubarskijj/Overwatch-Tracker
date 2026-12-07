@@ -160,6 +160,11 @@ Meta snapshots per patch are seed data in `data/snapshots/<patch>.json`.
 - Add or update a snapshot in a **separate PR** with type `feat(data)` or `fix(data)`.
 - Include in the PR: patch version, fetch date, source, filters used.
 - Never edit numbers by hand in a fetched snapshot — re-fetch instead.
+- Fetch: `cargo run --example fetch_seed_snapshot` in `apps/desktop/src-tauri` (all maps, default
+  filters, ~35 s), then add the file to `BUNDLED_SEEDS` in `src/services/seed.rs`. The app
+  imports it on start, never over a newer refresh. If any map fails to fetch, nothing is
+  written: run it again (`-- --allow-partial` writes the rest, but CI rejects a seed that
+  misses a map).
 - New patch → add it to `data/static/patches.json` in the same PR.
 
 ## 9. Versioning & releases
@@ -167,6 +172,10 @@ Meta snapshots per patch are seed data in `data/snapshots/<patch>.json`.
 - SemVer, beta stays in `0.x.y`: `feat` → minor, `fix`/`perf` → patch.
 - Release = tag `v0.y.z` on `main` + GitHub Release with installer and changelog generated from commits.
 - Version is bumped in `package.json`, `Cargo.toml` and `tauri.conf.json` together (`build: bump version to 0.y.z`).
+- Pushing the tag runs `.github/workflows/release.yml`: it checks the tag matches the version, builds
+  the NSIS installer, warns if it is over the 15 MB budget, and creates a **draft** Release with the
+  installer and the commit list since the previous tag. Check the installer, then publish the draft.
+- To try the build without a tag: Actions → Release → Run workflow (the installer is a workflow artifact).
 
 ## 10. Working with Claude / AI tools
 

@@ -29,3 +29,41 @@ async fn fetches_kings_row_from_overfast() -> Result<(), AppError> {
     assert!(rates.iter().any(|rates| rates.hero_id == "ana"));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "network: downloads a portrait from the live CDN"]
+async fn downloads_and_shrinks_a_portrait() -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+
+    use ow_meta_lib::db::{Database, upsert_heroes};
+    use ow_meta_lib::domain::{Hero, Role};
+    use ow_meta_lib::services::{PORTRAIT_SIZE, Portraits};
+    use ow_meta_lib::sources::HttpImageSource;
+
+    let db = Database::open_in_memory()?;
+    db.with(|connection| {
+        upsert_heroes(
+            connection,
+            &[Hero {
+                id: "ana".to_owned(),
+                name: "Ana".to_owned(),
+                role: Role::Support,
+                portrait_url: "https://d15f34w2p8l1cc.cloudfront.net/overwatch/985b06beae46b7ba3ca87d1512d0fc62ca7f206ceca58ef16fc44d43a1cc84ed.png".to_owned(),
+            }],
+        )
+    })?;
+    let dir = std::env::temp_dir().join(format!("ow-meta-live-portrait-{}", std::process::id()));
+    let source = HttpImageSource::new(build_client()?);
+    let portraits = Portraits::new(Arc::new(db), source, dir.clone());
+    let webp = portraits.portrait("ana").await?;
+    let decoded = image::load_from_memory(&webp)?;
+    assert_eq!(
+        (decoded.width(), decoded.height()),
+        (PORTRAIT_SIZE, PORTRAIT_SIZE)
+    );
+    let cached = std::fs::read_dir(&dir)?.filter_map(Result::ok).count();
+    assert_eq!(cached, 1);
+    println!("portrait: {} bytes", webp.len());
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

@@ -149,6 +149,7 @@ pnpm test                          # Vitest
 cargo fmt --check                  # в apps/desktop/src-tauri
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo run --example fetch_seed_snapshot   # завантажити data/snapshots/<patch>.json (мережа)
 ```
 
 Перед кожним комітом форматування, лінт і тести мають локально проходити.

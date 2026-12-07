@@ -67,6 +67,29 @@ pub fn all_heroes(connection: &Connection) -> Result<Vec<Hero>, AppError> {
         .collect()
 }
 
+/// The hero with `id`, if the catalog has it.
+pub fn find_hero(connection: &Connection, id: &str) -> Result<Option<Hero>, AppError> {
+    let mut statement = connection
+        .prepare_cached("SELECT id, name, role, portrait_url FROM heroes WHERE id = ?1")?;
+    let row = statement
+        .query_map([id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .next()
+        .transpose()?;
+    row.map(
+        |(id, name, role, portrait_url): (String, String, String, String)| {
+            Ok(Hero {
+                id,
+                name,
+                role: from_text(role)?,
+                portrait_url,
+            })
+        },
+    )
+    .transpose()
+}
+
 /// All maps, sorted by mode (declaration order of `MapMode`), then name (contract order).
 pub fn all_maps(connection: &Connection) -> Result<Vec<GameMap>, AppError> {
     let mut statement = connection.prepare_cached("SELECT id, name, mode FROM maps")?;
@@ -167,6 +190,21 @@ mod tests {
             all_heroes(connection)
         })?;
         assert_eq!(heroes, vec![hero("ana", "Ana Amari", Role::Support)]);
+        Ok(())
+    }
+
+    #[test]
+    fn finds_a_hero_by_id() -> Result<(), AppError> {
+        let db = Database::open_in_memory()?;
+        let (ana, nobody) = db.with(|connection| {
+            upsert_heroes(connection, &[hero("ana", "Ana", Role::Support)])?;
+            Ok((
+                find_hero(connection, "ana")?,
+                find_hero(connection, "nobody")?,
+            ))
+        })?;
+        assert_eq!(ana, Some(hero("ana", "Ana", Role::Support)));
+        assert_eq!(nobody, None);
         Ok(())
     }
 

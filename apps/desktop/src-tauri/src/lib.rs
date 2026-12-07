@@ -28,9 +28,18 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             // Migrations and seeding run here, before any command can touch the DB.
             let data_dir = app.path().app_data_dir()?;
-            app.manage(state::AppState::open(&data_dir, OffsetDateTime::now_utc())?);
+            let portrait_dir = app.path().app_cache_dir()?.join("portraits");
+            app.manage(state::AppState::open(
+                &data_dir,
+                portrait_dir,
+                OffsetDateTime::now_utc(),
+            )?);
             Ok(())
         })
+        .register_asynchronous_uri_scheme_protocol(
+            services::PORTRAIT_SCHEME,
+            commands::portraits::handle,
+        )
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
             commands::catalog::get_catalog,

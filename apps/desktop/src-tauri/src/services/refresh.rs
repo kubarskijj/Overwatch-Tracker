@@ -169,7 +169,7 @@ impl<S: StatsSource + Sync> Refresher<S> {
 
 /// RFC 3339 in whole seconds (`"2026-12-03T20:11:08Z"`), as in docs/api.md: sub-second
 /// digits add nothing to "updated N min ago", and not every date parser takes 7 of them.
-fn format_fetched_at(now: OffsetDateTime) -> Result<String, AppError> {
+pub(super) fn format_fetched_at(now: OffsetDateTime) -> Result<String, AppError> {
     let whole_seconds = now
         .replace_nanosecond(0)
         .map_err(|error| AppError::Internal(error.to_string()))?;
