@@ -1,6 +1,7 @@
 //! OverFast API (`GET /heroes/stats`), which mirrors the official Blizzard hero stats.
 //! Parameters and limits: ADR 0001.
 
+use reqwest::StatusCode;
 use serde::Deserialize;
 
 use super::{SourceError, StatsRequest, StatsSource, status_error};
@@ -13,6 +14,9 @@ const STATS_PATH: &str = "/heroes/stats";
 /// Beta shows ranked play only (ADR 0001).
 const GAMEMODE: &str = "competitive";
 const MAX_RATE: f64 = 100.0;
+/// OverFast's 400 body for a map outside the mode's pool, e.g. "Selected map 'redwood-dam' is
+/// not compatible with 'competitive' gamemode."
+const MAP_NOT_IN_MODE: &str = "is not compatible with";
 
 /// [`StatsSource`] backed by OverFast. The HTTP client is passed in, so its User-Agent,
 /// timeouts and rate limiting are configured in one place (task 2.2).
@@ -42,11 +46,27 @@ impl StatsSource for OverFastSource {
             .query(&stats_query(request))
             .send()
             .await?;
+        if response.status() == StatusCode::BAD_REQUEST {
+            let error = status_error(&response);
+            return no_data_for_map(request, &response.text().await?).ok_or(error);
+        }
         if !response.status().is_success() {
             return Err(status_error(&response));
         }
         parse_hero_rates(&response.text().await?)
     }
+}
+
+/// A map outside the competitive pool (it left the rotation, or the catalog has a map ranked
+/// play never had) has no stats: an empty answer, not a broken source. `None` for any other
+/// 400, which still means our request no longer fits the API. Matched on OverFast's message,
+/// so if the wording changes this falls back to that error.
+fn no_data_for_map(request: &StatsRequest, body: &str) -> Option<Vec<HeroRates>> {
+    if !body.contains(MAP_NOT_IN_MODE) {
+        return None;
+    }
+    log::warn!("no {GAMEMODE} stats for map {:?}: {body}", request.map_id);
+    Some(Vec::new())
 }
 
 /// Query parameters for one request. All roles in one call: no `role` parameter.
@@ -213,6 +233,21 @@ mod tests {
         let rates = parse_hero_rates(ALL_MAPS)?;
         assert_eq!(rates_of(&rates, "ana").map(|ana| ana.pick_rate), Some(25.0));
         Ok(())
+    }
+
+    #[test]
+    fn a_map_outside_the_mode_has_no_data() {
+        let body = r#"{"error":"Selected map 'redwood-dam' is not compatible with 'competitive' gamemode."}"#;
+        assert_eq!(
+            no_data_for_map(&request(RankTier::All), body).map(|rates| rates.len()),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn another_bad_request_stays_an_error() {
+        let body = r#"{"error":"Invalid value for 'region'"}"#;
+        assert!(no_data_for_map(&request(RankTier::All), body).is_none());
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub struct RefreshResult {
     pub patch: String,
     /// RFC 3339, UTC.
     pub fetched_at: String,
+    /// `0`: the source has no data for this query. Nothing was saved, the cached snapshot stays.
     pub entries_saved: usize,
 }
 
@@ -116,9 +117,17 @@ impl<S: StatsSource + Sync> Refresher<S> {
             filters: request.filters,
         };
         let fetched = self.source.fetch_hero_rates(&source_request).await?;
-        let rates = keep_known_heroes(fetched, &target.known_heroes)?;
         let fetched_at = format_fetched_at(now)?;
         let patch = target.key.patch.clone();
+        if fetched.is_empty() {
+            // No data is not an error (docs/api.md → Errors): nothing to save, the cache stays.
+            return Ok(RefreshResult {
+                patch,
+                fetched_at,
+                entries_saved: 0,
+            });
+        }
+        let rates = keep_known_heroes(fetched, &target.known_heroes)?;
         let saved_at = fetched_at.clone();
         let entries_saved = self
             .db
@@ -380,6 +389,20 @@ mod tests {
         let strange = Refresher::new(Arc::clone(&db), source(vec![rates("new-hero", 9.0)], false));
         let result = strange.refresh(request("ilios"), clock()).await;
         assert!(matches!(result, Err(AppError::SourceFormat(_))));
+        assert_eq!(saved(&db)?, ["ana"]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_is_no_data_and_keeps_the_old_snapshot() -> Result<(), AppError> {
+        let db = seeded_db()?;
+        Refresher::new(Arc::clone(&db), source(vec![rates("ana", 29.1)], false))
+            .refresh(request("ilios"), clock())
+            .await?;
+        let empty = Refresher::new(Arc::clone(&db), source(Vec::new(), false));
+        let result = empty.refresh(request("ilios"), clock()).await?;
+        assert_eq!(result.entries_saved, 0);
+        assert_eq!(result.patch, "2026.11.05");
         assert_eq!(saved(&db)?, ["ana"]);
         Ok(())
     }
