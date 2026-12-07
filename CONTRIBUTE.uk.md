@@ -172,6 +172,10 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 - SemVer, бета лишається в `0.x.y`: `feat` → minor, `fix`/`perf` → patch.
 - Реліз = тег `v0.y.z` на `main` + GitHub Release з інсталятором і changelog, згенерованим із комітів.
 - Версію піднімаємо одночасно в `package.json`, `Cargo.toml` і `tauri.conf.json` (`build: bump version to 0.y.z`).
+- Пуш тегу запускає `.github/workflows/release.yml`: він перевіряє, що тег збігається з версією, збирає
+  NSIS-інсталятор, попереджає, якщо той більший за бюджет 15 МБ, і створює **чернетку** Release з
+  інсталятором і списком комітів від попереднього тегу. Перевірте інсталятор, потім опублікуйте чернетку.
+- Спробувати збірку без тегу: Actions → Release → Run workflow (інсталятор буде артефактом запуску).
 
 ## 10. Робота з Claude / AI-інструментами
 
