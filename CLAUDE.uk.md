@@ -150,6 +150,8 @@ cargo fmt --check                  # в apps/desktop/src-tauri
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo run --example fetch_seed_snapshot   # завантажити data/snapshots/<patch>.json (мережа)
+node scripts/perf/ui-timings.mjs          # холодний старт, перемикання карти/патча release-збірки (docs/perf.md)
+powershell -File scripts/perf/idle.ps1    # RAM і CPU у простої release-збірки (docs/perf.md)
 ```
 
 Перед кожним комітом форматування, лінт і тести мають локально проходити.
