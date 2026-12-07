@@ -30,6 +30,10 @@ const CACHE_EXTENSION: &str = "webp";
 /// After the CDN refuses an image or sends one we cannot use, requests for it fail at once
 /// for this long, so map switches do not hit the CDN again and again for a broken portrait.
 const FAILED_PORTRAIT_COOLDOWN: Duration = Duration::from_secs(5 * 60);
+/// After a download fails for lack of network, requests for that image fail at once for this
+/// long: short, so portraits come back soon after the network does (the app may start before
+/// Wi-Fi connects), but long enough that map switches while offline do not retry every image.
+const OFFLINE_PORTRAIT_COOLDOWN: Duration = Duration::from_secs(30);
 /// Largest source image we decode. Portraits are a few hundred pixels; this only stops a
 /// huge or decompression-bomb image from blowing the RAM budget.
 const MAX_SOURCE_SIDE: u32 = 2048;
@@ -94,14 +98,17 @@ fn is_partial_file_of(name: &str, hero_id: &str) -> bool {
         })
 }
 
-/// Whether a failed download should block the image for [`FAILED_PORTRAIT_COOLDOWN`]: only
-/// when the CDN refused it or sent something unusable. Being offline or a local failure says
-/// nothing about the image, so the next request simply tries again.
-fn starts_cooldown(error: &AppError) -> bool {
-    matches!(
-        error.kind(),
-        ErrorKind::RateLimited | ErrorKind::SourceUnavailable | ErrorKind::SourceFormat
-    )
+/// How long a failed download blocks the image: [`FAILED_PORTRAIT_COOLDOWN`] when the CDN
+/// refused it or sent something unusable, [`OFFLINE_PORTRAIT_COOLDOWN`] when there was no
+/// network. A local failure says nothing about the image, so the next request tries again.
+fn cooldown_for(error: &AppError) -> Option<Duration> {
+    match error.kind() {
+        ErrorKind::RateLimited | ErrorKind::SourceUnavailable | ErrorKind::SourceFormat => {
+            Some(FAILED_PORTRAIT_COOLDOWN)
+        }
+        ErrorKind::Network => Some(OFFLINE_PORTRAIT_COOLDOWN),
+        _ => None,
+    }
 }
 
 /// The hero id in a portrait request path (`"/ana"` → `"ana"`; the query is not part of
@@ -158,7 +165,7 @@ pub struct Portraits<S> {
     /// Makes every temporary file name unique.
     writes: AtomicU64,
     retry: RetryPolicy,
-    /// When the download of a source URL last failed.
+    /// Source URLs whose last download failed, and until when they are not requested again.
     failures: Mutex<HashMap<String, Instant>>,
 }
 
@@ -177,8 +184,8 @@ impl<S: ImageSource + Sync> Portraits<S> {
         }
     }
 
-    /// The hero's portrait. Unknown hero → `invalid-input`; an image the CDN refused less than
-    /// [`FAILED_PORTRAIT_COOLDOWN`] ago → `rate-limited`, without a request.
+    /// The hero's portrait. Unknown hero → `invalid-input`; an image whose download failed
+    /// less than its [`cooldown_for`] ago → `rate-limited`, without a request.
     pub async fn portrait(&self, hero_id: &str) -> Result<Portrait, AppError> {
         let remote = self.remote_url(hero_id).await?;
         let version = source_hash(&remote);
@@ -210,10 +217,7 @@ impl<S: ImageSource + Sync> Portraits<S> {
         let webp = match self.download(remote).await {
             Ok(webp) => webp,
             Err(error) => {
-                if starts_cooldown(&error) {
-                    let mut failures = self.failures.lock().await;
-                    failures.insert(remote.to_owned(), Instant::now());
-                }
+                self.note_failure(remote, &error).await;
                 return Err(error);
             }
         };
@@ -234,12 +238,19 @@ impl<S: ImageSource + Sync> Portraits<S> {
         Arc::clone(locks.entry(hero_id.to_owned()).or_default())
     }
 
+    async fn note_failure(&self, remote: &str, error: &AppError) {
+        if let Some(cooldown) = cooldown_for(error) {
+            let mut failures = self.failures.lock().await;
+            failures.insert(remote.to_owned(), Instant::now() + cooldown);
+        }
+    }
+
     async fn check_cooldown(&self, remote: &str) -> Result<(), AppError> {
         let failures = self.failures.lock().await;
-        let recent = failures
+        let blocked = failures
             .get(remote)
-            .is_some_and(|failed| failed.elapsed() < FAILED_PORTRAIT_COOLDOWN);
-        if recent {
+            .is_some_and(|until| Instant::now() < *until);
+        if blocked {
             return Err(AppError::RateLimited);
         }
         Ok(())
@@ -517,13 +528,20 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refused_or_unusable_image_starts_the_cooldown() {
-        assert!(starts_cooldown(&AppError::RateLimited));
-        assert!(starts_cooldown(&AppError::SourceUnavailable(503)));
-        assert!(starts_cooldown(&AppError::SourceFormat("404".into())));
-        assert!(!starts_cooldown(&AppError::Network("offline".into())));
-        assert!(!starts_cooldown(&AppError::Internal("task failed".into())));
-        assert!(!starts_cooldown(&AppError::Storage("disk full".into())));
+    fn a_refused_image_waits_long_an_offline_one_briefly_a_local_failure_not_at_all() {
+        let refused = Some(FAILED_PORTRAIT_COOLDOWN);
+        assert_eq!(cooldown_for(&AppError::RateLimited), refused);
+        assert_eq!(cooldown_for(&AppError::SourceUnavailable(503)), refused);
+        assert_eq!(cooldown_for(&AppError::SourceFormat("404".into())), refused);
+        assert_eq!(
+            cooldown_for(&AppError::Network("offline".into())),
+            Some(OFFLINE_PORTRAIT_COOLDOWN)
+        );
+        assert_eq!(
+            cooldown_for(&AppError::Internal("task failed".into())),
+            None
+        );
+        assert_eq!(cooldown_for(&AppError::Storage("disk full".into())), None);
     }
 
     #[test]
@@ -640,6 +658,21 @@ mod tests {
         portraits.portrait("ana").await?;
         assert_eq!(portraits.source.calls(), 2);
         clean_up(&dir)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_offline_failure_blocks_the_image_only_briefly() -> Result<(), AppError> {
+        let portraits = portraits(temp_dir("portrait-offline"), &[])?;
+        let remote = "https://cdn.example/ana.png";
+        portraits
+            .note_failure(remote, &AppError::Network("offline".into()))
+            .await;
+        assert!(matches!(
+            portraits.check_cooldown(remote).await,
+            Err(AppError::RateLimited)
+        ));
+        tokio::time::advance(OFFLINE_PORTRAIT_COOLDOWN).await;
+        portraits.check_cooldown(remote).await
     }
 
     #[tokio::test]
