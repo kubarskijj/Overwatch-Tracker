@@ -55,7 +55,7 @@ async fn downloads_and_shrinks_a_portrait() -> Result<(), Box<dyn std::error::Er
     let dir = std::env::temp_dir().join(format!("ow-meta-live-portrait-{}", std::process::id()));
     let source = HttpImageSource::new(build_client()?);
     let portraits = Portraits::new(Arc::new(db), source, dir.clone());
-    let webp = portraits.portrait("ana").await?;
+    let webp = portraits.portrait("ana").await?.webp;
     let decoded = image::load_from_memory(&webp)?;
     assert_eq!(
         (decoded.width(), decoded.height()),

@@ -11,12 +11,13 @@ use std::time::Duration;
 
 use image::ImageFormat;
 use image::imageops::FilterType;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
 use tokio::time::Instant;
 
 use crate::db::{self, Database};
-use crate::error::AppError;
-use crate::sources::{ImageSource, RetryPolicy, with_retries};
+use crate::error::{AppError, ErrorKind};
+use crate::sources::{ImageSource, RetryPolicy, SourceError, with_retries};
 
 /// URI scheme the UI loads portraits from (registered in `lib.rs`).
 pub const PORTRAIT_SCHEME: &str = "portrait";
@@ -26,8 +27,8 @@ pub const PORTRAIT_SIZE: u32 = 64;
 /// at a time (CLAUDE.md: rate-limit requests).
 const MAX_PARALLEL_DOWNLOADS: usize = 4;
 const CACHE_EXTENSION: &str = "webp";
-/// After a failed download, requests for the same image fail at once for this long, so map
-/// switches do not hit the CDN again and again for a broken portrait.
+/// After the CDN refuses an image or sends one we cannot use, requests for it fail at once
+/// for this long, so map switches do not hit the CDN again and again for a broken portrait.
 const FAILED_PORTRAIT_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 /// Largest source image we decode. Portraits are a few hundred pixels; this only stops a
 /// huge or decompression-bomb image from blowing the RAM budget.
@@ -35,6 +36,8 @@ const MAX_SOURCE_SIDE: u32 = 2048;
 const MAX_DECODE_ALLOC: u64 = 32 * 1024 * 1024;
 /// A portrait being written; renamed to its final name once complete.
 const PARTIAL_EXTENSION: &str = "part";
+/// A WebP file starts with `RIFF`, then the size of the rest of the file (little-endian u32).
+const RIFF_HEADER_LEN: usize = 8;
 
 /// Length of [`source_hash`] in hex digits.
 const SOURCE_HASH_LEN: usize = 16;
@@ -63,15 +66,42 @@ fn source_hash(remote: &str) -> String {
     format!("{hash:0width$x}", width = SOURCE_HASH_LEN)
 }
 
-/// Whether `name` is a cached portrait of `hero_id`, for any source image. Ids may contain
-/// `-` (`soldier-76`), so the rest must be exactly a hash.
+fn is_source_hash(text: &str) -> bool {
+    text.len() == SOURCE_HASH_LEN && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// The part of `name` between `<hero_id>-` and `.<extension>`. Ids may contain `-`
+/// (`soldier-76`), so callers check that this part is exactly what they expect.
+fn file_stem_of<'a>(name: &'a str, hero_id: &str, extension: &str) -> Option<&'a str> {
+    name.strip_prefix(hero_id)?
+        .strip_prefix('-')?
+        .strip_suffix(extension)?
+        .strip_suffix('.')
+}
+
+/// Whether `name` is a cached portrait of `hero_id`, for any source image.
 fn is_cache_file_of(name: &str, hero_id: &str) -> bool {
-    name.strip_prefix(hero_id)
-        .and_then(|rest| rest.strip_prefix('-'))
-        .and_then(|rest| rest.strip_suffix(&format!(".{CACHE_EXTENSION}")))
-        .is_some_and(|hash| {
-            hash.len() == SOURCE_HASH_LEN && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+    file_stem_of(name, hero_id, CACHE_EXTENSION).is_some_and(is_source_hash)
+}
+
+/// Whether `name` is a temporary file of `hero_id` (`<hero>-<hash>.<n>.part`), left behind
+/// when a write was cut short.
+fn is_partial_file_of(name: &str, hero_id: &str) -> bool {
+    file_stem_of(name, hero_id, PARTIAL_EXTENSION)
+        .and_then(|stem| stem.split_once('.'))
+        .is_some_and(|(hash, write)| {
+            is_source_hash(hash) && !write.is_empty() && write.bytes().all(|b| b.is_ascii_digit())
         })
+}
+
+/// Whether a failed download should block the image for [`FAILED_PORTRAIT_COOLDOWN`]: only
+/// when the CDN refused it or sent something unusable. Being offline or a local failure says
+/// nothing about the image, so the next request simply tries again.
+fn starts_cooldown(error: &AppError) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::RateLimited | ErrorKind::SourceUnavailable | ErrorKind::SourceFormat
+    )
 }
 
 /// The hero id in a portrait request path (`"/ana"` → `"ana"`; the query is not part of
@@ -108,6 +138,14 @@ pub fn to_portrait_webp(bytes: &[u8]) -> Result<Vec<u8>, AppError> {
     Ok(webp)
 }
 
+/// A hero portrait and the [`source_hash`] of the image it was made from: the `v` that its
+/// current `portraitUrl` carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Portrait {
+    pub webp: Vec<u8>,
+    pub version: String,
+}
+
 /// Serves portraits from the disk cache, fetching the missing ones from `S`.
 #[derive(Debug)]
 pub struct Portraits<S> {
@@ -139,31 +177,43 @@ impl<S: ImageSource + Sync> Portraits<S> {
         }
     }
 
-    /// WebP bytes of the hero's portrait. Unknown hero → `invalid-input`; an image that failed
-    /// less than [`FAILED_PORTRAIT_COOLDOWN`] ago → `rate-limited`, without a request.
-    pub async fn portrait(&self, hero_id: &str) -> Result<Vec<u8>, AppError> {
+    /// The hero's portrait. Unknown hero → `invalid-input`; an image the CDN refused less than
+    /// [`FAILED_PORTRAIT_COOLDOWN`] ago → `rate-limited`, without a request.
+    pub async fn portrait(&self, hero_id: &str) -> Result<Portrait, AppError> {
         let remote = self.remote_url(hero_id).await?;
-        let file = self.dir.join(format!(
-            "{hero_id}-{}.{CACHE_EXTENSION}",
-            source_hash(&remote)
-        ));
-        if let Some(cached) = read_cached(&file).await {
-            return Ok(cached);
+        let version = source_hash(&remote);
+        let file = self
+            .dir
+            .join(format!("{hero_id}-{version}.{CACHE_EXTENSION}"));
+        if let Some(webp) = read_cached(&file).await {
+            return Ok(Portrait { webp, version });
         }
         let hero_lock = self.hero_lock(hero_id).await;
         let _downloading = hero_lock.lock().await;
         // Another request may have downloaded it while this one waited.
-        if let Some(cached) = read_cached(&file).await {
-            return Ok(cached);
-        }
-        self.check_cooldown(&remote).await?;
-        let webp = match self.download(&remote).await {
+        let webp = match read_cached(&file).await {
+            Some(webp) => webp,
+            None => self.download_and_cache(hero_id, &remote, &file).await?,
+        };
+        Ok(Portrait { webp, version })
+    }
+
+    /// Downloads the portrait into `file`. Called with the hero's lock held, so no other
+    /// write for this hero runs at the same time.
+    async fn download_and_cache(
+        &self,
+        hero_id: &str,
+        remote: &str,
+        file: &Path,
+    ) -> Result<Vec<u8>, AppError> {
+        self.check_cooldown(remote).await?;
+        let webp = match self.download(remote).await {
             Ok(webp) => webp,
             Err(error) => {
-                self.failures
-                    .lock()
-                    .await
-                    .insert(remote.clone(), Instant::now());
+                if starts_cooldown(&error) {
+                    let mut failures = self.failures.lock().await;
+                    failures.insert(remote.to_owned(), Instant::now());
+                }
                 return Err(error);
             }
         };
@@ -171,8 +221,8 @@ impl<S: ImageSource + Sync> Portraits<S> {
             "{}.{PARTIAL_EXTENSION}",
             self.writes.fetch_add(1, Ordering::Relaxed)
         ));
-        match save(&file, &partial, &webp).await {
-            Ok(()) => self.remove_older_versions(hero_id, &file).await,
+        match save(file, &partial, &webp).await {
+            Ok(()) => self.remove_stale_files(hero_id, file).await,
             // The image is fine; it is just downloaded again next run.
             Err(error) => log::warn!("cannot cache the portrait of {hero_id}: {error}"),
         }
@@ -197,37 +247,41 @@ impl<S: ImageSource + Sync> Portraits<S> {
 
     /// Fetches the image at `remote`, retrying a busy CDN, and converts it to a portrait.
     async fn download(&self, remote: &str) -> Result<Vec<u8>, AppError> {
-        let downloaded = {
-            let _permit = self
-                .downloads
-                .acquire()
-                .await
-                .map_err(|error| AppError::Internal(error.to_string()))?;
-            with_retries(&self.retry, || self.source.fetch_image(remote)).await?
-        };
+        let downloaded = with_retries(&self.retry, || self.fetch_once(remote)).await?;
         tokio::task::spawn_blocking(move || to_portrait_webp(&downloaded))
             .await
             .map_err(|error| AppError::Internal(format!("portrait task failed: {error}")))?
     }
 
-    /// Deletes the hero's cached portraits other than `current`: they came from an image
-    /// the catalog no longer points at. Best effort; a leftover file is only wasted space.
-    async fn remove_older_versions(&self, hero_id: &str, current: &Path) {
+    /// One request, holding a download slot only while it runs and not through the retry
+    /// backoff, so a throttled hero does not hold up the rest of the board.
+    async fn fetch_once(&self, remote: &str) -> Result<Vec<u8>, SourceError> {
+        // The semaphore is never closed, so this cannot fail; if it ever did, downloading
+        // without a slot is better than no portrait.
+        let _slot = self.downloads.acquire().await.ok();
+        self.source.fetch_image(remote).await
+    }
+
+    /// Deletes the hero's files other than `current`: portraits of an image the catalog no
+    /// longer points at, and temporary files of writes that were cut short. Called with the
+    /// hero's lock held, so none of them is being written. Best effort; a leftover file is
+    /// only wasted space.
+    async fn remove_stale_files(&self, hero_id: &str, current: &Path) {
         let Ok(mut entries) = tokio::fs::read_dir(&self.dir).await else {
             return;
         };
         while let Ok(Some(entry)) = entries.next_entry().await {
             let path = entry.path();
             let name = entry.file_name();
-            let is_old = path != current
-                && name
-                    .to_str()
-                    .is_some_and(|name| is_cache_file_of(name, hero_id));
-            if !is_old {
+            let is_stale = path != current
+                && name.to_str().is_some_and(|name| {
+                    is_cache_file_of(name, hero_id) || is_partial_file_of(name, hero_id)
+                });
+            if !is_stale {
                 continue;
             }
             if let Err(error) = tokio::fs::remove_file(&path).await {
-                log::warn!("cannot remove the old portrait {path:?}: {error}");
+                log::warn!("cannot remove the stale portrait file {path:?}: {error}");
             }
         }
     }
@@ -245,7 +299,7 @@ impl<S: ImageSource + Sync> Portraits<S> {
 
 /// The cached portrait, if there is a usable one. Anything else is a miss, so the portrait
 /// is downloaded again and the file overwritten: a missing file silently, and an unreadable,
-/// empty or non-WebP one (a disk error, a write cut short outside our rename) with a warning.
+/// empty, non-WebP or truncated one (a disk error, a write cut short) with a warning.
 async fn read_cached(file: &Path) -> Option<Vec<u8>> {
     let bytes = match tokio::fs::read(file).await {
         Ok(bytes) => bytes,
@@ -255,23 +309,50 @@ async fn read_cached(file: &Path) -> Option<Vec<u8>> {
             return None;
         }
     };
-    // Reads only the header: cheap, and enough to catch empty or foreign files.
-    if image::guess_format(&bytes).ok() != Some(ImageFormat::WebP) {
-        log::warn!("the cached portrait {file:?} is not a WebP image; downloading it again");
+    if !is_complete_webp(&bytes) {
+        log::warn!("the cached portrait {file:?} is not a whole WebP image; downloading it again");
         return None;
     }
     Some(bytes)
 }
 
+/// Reads only the header: cheap, and enough to catch empty, foreign and truncated files,
+/// since the RIFF header records the length the file should have.
+fn is_complete_webp(bytes: &[u8]) -> bool {
+    let riff_size = bytes
+        .get(4..RIFF_HEADER_LEN)
+        .and_then(|size| <[u8; 4]>::try_from(size).ok())
+        .map(u32::from_le_bytes)
+        .and_then(|size| usize::try_from(size).ok());
+    image::guess_format(bytes).ok() == Some(ImageFormat::WebP)
+        && riff_size.is_some_and(|size| size.checked_add(RIFF_HEADER_LEN) == Some(bytes.len()))
+}
+
 /// Writes through the temporary file `partial`, so a crash never leaves a half-written
-/// portrait that would be served forever.
+/// portrait that would be served forever. A failed write removes `partial` again.
 async fn save(file: &Path, partial: &Path, bytes: &[u8]) -> Result<(), AppError> {
     let storage = |error: std::io::Error| AppError::Storage(format!("{file:?}: {error}"));
     if let Some(dir) = file.parent() {
         tokio::fs::create_dir_all(dir).await.map_err(storage)?;
     }
-    tokio::fs::write(partial, bytes).await.map_err(storage)?;
-    tokio::fs::rename(partial, file).await.map_err(storage)
+    let written = async {
+        write_synced(partial, bytes).await?;
+        tokio::fs::rename(partial, file).await
+    }
+    .await;
+    if written.is_err() {
+        // Best effort: if this fails too, the next download's cleanup removes the file.
+        let _ = tokio::fs::remove_file(partial).await;
+    }
+    written.map_err(storage)
+}
+
+/// Flushed to disk before the rename: otherwise a power cut can leave the final name on a
+/// file whose tail was never written.
+async fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = tokio::fs::File::create(path).await?;
+    file.write_all(bytes).await?;
+    file.sync_all().await
 }
 
 #[cfg(test)]
@@ -418,6 +499,43 @@ mod tests {
         assert!(!is_cache_file_of("ana-old.webp", "ana"));
     }
 
+    #[test]
+    fn recognizes_partial_files_of_one_hero() {
+        let hash = source_hash("x");
+        assert!(is_partial_file_of(&format!("ana-{hash}.0.part"), "ana"));
+        assert!(is_partial_file_of(
+            &format!("soldier-76-{hash}.12.part"),
+            "soldier-76"
+        ));
+        assert!(!is_partial_file_of(
+            &format!("soldier-76-{hash}.0.part"),
+            "soldier"
+        ));
+        assert!(!is_partial_file_of(&format!("ana-{hash}.webp"), "ana"));
+        assert!(!is_partial_file_of(&format!("ana-{hash}..part"), "ana"));
+        assert!(!is_partial_file_of("ana-old.0.part", "ana"));
+    }
+
+    #[test]
+    fn only_a_refused_or_unusable_image_starts_the_cooldown() {
+        assert!(starts_cooldown(&AppError::RateLimited));
+        assert!(starts_cooldown(&AppError::SourceUnavailable(503)));
+        assert!(starts_cooldown(&AppError::SourceFormat("404".into())));
+        assert!(!starts_cooldown(&AppError::Network("offline".into())));
+        assert!(!starts_cooldown(&AppError::Internal("task failed".into())));
+        assert!(!starts_cooldown(&AppError::Storage("disk full".into())));
+    }
+
+    #[test]
+    fn a_truncated_webp_is_not_complete() -> Result<(), Box<dyn std::error::Error>> {
+        let webp = to_portrait_webp(&png(80, 80)?)?;
+        assert!(is_complete_webp(&webp));
+        assert!(!is_complete_webp(&webp[..webp.len() - 1]));
+        assert!(!is_complete_webp(&webp[..RIFF_HEADER_LEN]));
+        assert!(!is_complete_webp(b""));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn downloads_once_then_serves_from_disk() -> Result<(), AppError> {
         let dir = temp_dir("portrait-cache");
@@ -477,10 +595,16 @@ mod tests {
             AppError::Internal(format!("expected one cached file, got {files:?}"))
         })?;
         let file = dir.join(file);
-        for (calls, broken) in [(2, &b""[..]), (3, &b"<html>oops</html>"[..])] {
+        let whole = std::fs::read(&file).map_err(|error| AppError::Storage(error.to_string()))?;
+        let truncated = &whole[..whole.len() / 2];
+        for (calls, broken) in [
+            (2, &b""[..]),
+            (3, &b"<html>oops</html>"[..]),
+            (4, truncated),
+        ] {
             std::fs::write(&file, broken).map_err(|error| AppError::Storage(error.to_string()))?;
-            let webp = portraits.portrait("ana").await?;
-            assert_eq!(image::guess_format(&webp).ok(), Some(ImageFormat::WebP));
+            let webp = portraits.portrait("ana").await?.webp;
+            assert!(is_complete_webp(&webp));
             assert_eq!(portraits.source.calls(), calls);
             let rewritten =
                 std::fs::read(&file).map_err(|error| AppError::Storage(error.to_string()))?;
@@ -519,6 +643,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_download_removes_leftover_partial_files() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-partial");
+        let storage = |error: std::io::Error| AppError::Storage(error.to_string());
+        std::fs::create_dir_all(&dir).map_err(storage)?;
+        let leftover = format!("ana-{}.7.part", source_hash("https://cdn.example/old.png"));
+        std::fs::write(dir.join(&leftover), b"half").map_err(storage)?;
+        let other_hero = format!("ashe-{}.7.part", source_hash("x"));
+        std::fs::write(dir.join(&other_hero), b"half").map_err(storage)?;
+        let portraits = portraits(dir.clone(), &[])?;
+        let version = portraits.portrait("ana").await?.version;
+        let mut files = cached_files(&dir)?;
+        files.sort();
+        assert_eq!(files, [format!("ana-{version}.webp"), other_hero]);
+        clean_up(&dir)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_throttled_portrait_does_not_hold_up_the_others() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-throttled");
+        // The first MAX_PARALLEL_DOWNLOADS requests are throttled and wait for a retry.
+        let portraits = &portraits(dir.clone(), &[429; MAX_PARALLEL_DOWNLOADS])?;
+        let start = Instant::now();
+        let timed = |hero: &'static str| async move {
+            portraits.portrait(hero).await.map(|_| start.elapsed())
+        };
+        let times = tokio::join!(
+            timed("ana"),
+            timed("ashe"),
+            timed("baptiste"),
+            timed("bastion"),
+            timed("brigitte"),
+        );
+        let times = [times.0?, times.1?, times.2?, times.3?, times.4?];
+        // The one that was not throttled needs no slot that a waiting retry holds.
+        assert_eq!(times.iter().min(), Some(&Duration::ZERO), "{times:?}");
+        clean_up(&dir)
+    }
+
+    #[tokio::test]
     async fn parallel_requests_download_a_portrait_once() -> Result<(), AppError> {
         let dir = temp_dir("portrait-parallel");
         let portraits = portraits(dir.clone(), &[])?;
@@ -533,9 +696,19 @@ mod tests {
         // A file where the cache directory should be: every write fails.
         let dir = temp_dir("portrait-unwritable");
         std::fs::write(&dir, b"").map_err(|error| AppError::Storage(error.to_string()))?;
-        let webp = portraits(dir.clone(), &[])?.portrait("ana").await?;
+        let webp = portraits(dir.clone(), &[])?.portrait("ana").await?.webp;
         assert_eq!(image::guess_format(&webp).ok(), Some(ImageFormat::WebP));
         std::fs::remove_file(&dir).map_err(|error| AppError::Storage(error.to_string()))
+    }
+
+    #[tokio::test]
+    async fn a_portrait_names_its_source_image() -> Result<(), AppError> {
+        let dir = temp_dir("portrait-version");
+        let portraits = portraits(dir.clone(), &[])?;
+        point_ana_at(&portraits, "https://cdn.example/ana-new.png")?;
+        let version = portraits.portrait("ana").await?.version;
+        assert_eq!(version, source_hash("https://cdn.example/ana-new.png"));
+        clean_up(&dir)
     }
 
     #[tokio::test]
