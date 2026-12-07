@@ -54,6 +54,8 @@ pub struct HttpImageSource {
 }
 
 impl HttpImageSource {
+    /// Sends every request through `client`: pass the app's shared one, so portraits go out
+    /// with the same user agent and timeouts as the stats requests.
     pub fn new(client: reqwest::Client) -> Self {
         Self { client }
     }

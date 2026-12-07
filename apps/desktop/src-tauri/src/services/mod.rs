@@ -9,7 +9,8 @@ mod seed;
 pub use catalog::{Catalog, get_catalog, seed_catalog};
 pub use map_meta::{MapMeta, MetaQuery, get_map_meta};
 pub use portraits::{
-    PORTRAIT_SCHEME, PORTRAIT_SIZE, Portraits, hero_id_from_path, portrait_url, to_portrait_webp,
+    PORTRAIT_SCHEME, PORTRAIT_SIZE, Portrait, Portraits, hero_id_from_path, portrait_url,
+    to_portrait_webp,
 };
 pub use refresh::{RefreshClock, RefreshRequest, RefreshResult, Refresher};
 pub use seed::{SEED_FILTERS, SeedSnapshot, export_seed_snapshot, import_seed_snapshots};
