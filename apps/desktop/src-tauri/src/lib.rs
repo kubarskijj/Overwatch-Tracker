@@ -19,6 +19,12 @@ pub fn run() -> tauri::Result<()> {
             // Migrations and seeding run here, before any command can touch the DB.
             let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
             database.with(services::seed_catalog)?;
+            // Seed data is optional: without it the app starts with an empty cache. The import
+            // is one transaction, so a failure leaves the DB as it was.
+            match database.with(services::import_seed_snapshots) {
+                Ok(seeded) => log::info!("imported {seeded} seed map snapshots"),
+                Err(error) => log::warn!("seed snapshots not imported: {error}"),
+            }
             let client = state::http_client()?;
             let portrait_dir = app.path().app_cache_dir()?.join("portraits");
             app.manage(state::LivePortraits::new(

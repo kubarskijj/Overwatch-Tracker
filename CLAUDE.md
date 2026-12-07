@@ -150,6 +150,7 @@ pnpm test                          # Vitest
 cargo fmt --check                  # in apps/desktop/src-tauri
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo run --example fetch_seed_snapshot   # fetch data/snapshots/<patch>.json (network)
 ```
 
 Before every commit: format, lint and tests pass locally.
