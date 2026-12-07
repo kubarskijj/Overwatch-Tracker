@@ -8,32 +8,32 @@ pub mod services;
 pub mod sources;
 mod state;
 
-use std::sync::Arc;
-
+use log::LevelFilter;
 use tauri::Manager;
+use time::OffsetDateTime;
+
+/// Dev builds log more to help debugging; release keeps the log file small and quiet.
+const LOG_LEVEL: LevelFilter = if cfg!(debug_assertions) {
+    LevelFilter::Info
+} else {
+    LevelFilter::Warn
+};
 
 /// Builds and runs the Tauri application until the last window is closed.
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
+        // Registered before `setup`, so DB recovery warnings in `setup` reach the log file
+        // (in the app log dir) and stdout.
+        .plugin(tauri_plugin_log::Builder::new().level(LOG_LEVEL).build())
         .setup(|app| {
             // Migrations and seeding run here, before any command can touch the DB.
-            let database = Arc::new(db::Database::open(&app.path().app_data_dir()?)?);
-            database.with(services::seed_catalog)?;
-            // Seed data is optional: without it the app starts with an empty cache. The import
-            // is one transaction, so a failure leaves the DB as it was.
-            match database.with(services::import_seed_snapshots) {
-                Ok(seeded) => log::info!("imported {seeded} seed map snapshots"),
-                Err(error) => log::warn!("seed snapshots not imported: {error}"),
-            }
-            let client = state::http_client()?;
+            let data_dir = app.path().app_data_dir()?;
             let portrait_dir = app.path().app_cache_dir()?.join("portraits");
-            app.manage(state::LivePortraits::new(
-                Arc::clone(&database),
-                sources::HttpImageSource::new(client.clone()),
+            app.manage(state::AppState::open(
+                &data_dir,
                 portrait_dir,
-            ));
-            app.manage(state::stats_refresher(Arc::clone(&database), client));
-            app.manage(database);
+                OffsetDateTime::now_utc(),
+            )?);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol(

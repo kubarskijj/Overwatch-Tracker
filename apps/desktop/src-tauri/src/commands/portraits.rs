@@ -6,7 +6,7 @@ use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
 use crate::error::{AppError, ErrorKind};
 use crate::services::hero_id_from_path;
-use crate::state::LivePortraits;
+use crate::state::AppState;
 
 /// The URL names the source image (`?v=<hash>`), so its content never changes; a new
 /// image gets a new URL.
@@ -25,8 +25,12 @@ pub fn handle<R: Runtime>(
             responder.respond(empty(StatusCode::NOT_FOUND));
             return;
         };
-        let portraits = app.state::<LivePortraits>();
-        let response = match portraits.portrait(hero_id).await {
+        let state = app.state::<AppState>();
+        let portrait = match state.portraits() {
+            Ok(portraits) => portraits.portrait(hero_id).await,
+            Err(error) => Err(error),
+        };
+        let response = match portrait {
             Ok(webp) => image(webp),
             Err(error) => {
                 log::warn!("portrait of {hero_id} unavailable: {error}");
