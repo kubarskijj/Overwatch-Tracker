@@ -25,7 +25,10 @@ pub const SEED_FILTERS: StatsFilters = StatsFilters {
 
 /// Seeds shipped with this build, as (file name, JSON). Add a new file here after running
 /// the example; keep the previous patch's seed too, it gives the first launch its deltas.
-const BUNDLED_SEEDS: &[(&str, &str)] = &[];
+const BUNDLED_SEEDS: &[(&str, &str)] = &[(
+    "2026.11.05.json",
+    include_str!("../../../../../data/snapshots/2026.11.05.json"),
+)];
 
 /// One seed file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
